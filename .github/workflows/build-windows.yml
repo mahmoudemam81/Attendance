@@ -1,0 +1,77 @@
+
+name: Build GIS Management for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Attendance_GIS_Repo_Package.zip'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2022
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, ia32]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Extract package and project source
+        shell: pwsh
+        run: |
+          $packageDir = "$env:RUNNER_TEMP\gis-package"
+          $sourceDir = "$env:RUNNER_TEMP\gis-source"
+
+          Expand-Archive `
+            -LiteralPath "Attendance_GIS_Repo_Package.zip" `
+            -DestinationPath $packageDir -Force
+
+          $sourceZip = Join-Path $packageDir "GIS_Management_Windows_Source_v2.zip"
+
+          if (!(Test-Path $sourceZip)) {
+            throw "Project ZIP not found inside package"
+          }
+
+          Expand-Archive -LiteralPath $sourceZip -DestinationPath $sourceDir -Force
+
+          $packageJson = Get-ChildItem $sourceDir -Filter package.json -Recurse |
+            Select-Object -First 1
+
+          if (!$packageJson) {
+            throw "package.json not found inside project ZIP"
+          }
+
+          "PROJECT_DIR=$($packageJson.Directory.FullName)" |
+            Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm install
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Build installer
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm run dist:win:${{ matrix.arch }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: GIS-Management-Windows-${{ matrix.arch }}
+          path: ${{ env.PROJECT_DIR }}/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
