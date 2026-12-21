@@ -28,23 +28,30 @@ jobs:
         with:
           node-version: '18'
 
+      
       - name: Extract package and project source
+        id: extract
         shell: pwsh
         run: |
           $packageDir = "$env:RUNNER_TEMP\gis-package"
           $sourceDir = "$env:RUNNER_TEMP\gis-source"
 
+          New-Item -ItemType Directory -Force -Path $packageDir, $sourceDir | Out-Null
+
           Expand-Archive `
             -LiteralPath "Attendance_GIS_Repo_Package.zip" `
             -DestinationPath $packageDir -Force
 
-          $sourceZip = Join-Path $packageDir "GIS_Management_Windows_Source_v2.zip"
+          $sourceZip = Get-ChildItem -Path $packageDir -Filter "GIS_Management_Windows_Source_v2.zip" -Recurse |
+            Select-Object -First 1
 
-          if (!(Test-Path $sourceZip)) {
-            throw "Project ZIP not found inside package"
+          if (!$sourceZip) {
+            Write-Host "Files found inside package:"
+            Get-ChildItem -Path $packageDir -Recurse | Select-Object FullName
+            throw "Project ZIP not found anywhere inside package"
           }
 
-          Expand-Archive -LiteralPath $sourceZip -DestinationPath $sourceDir -Force
+          Expand-Archive -LiteralPath $sourceZip.FullName -DestinationPath $sourceDir -Force
 
           $packageJson = Get-ChildItem $sourceDir -Filter package.json -Recurse |
             Select-Object -First 1
@@ -53,17 +60,17 @@ jobs:
             throw "package.json not found inside project ZIP"
           }
 
-          "PROJECT_DIR=$($packageJson.Directory.FullName)" |
-            Out-File -FilePath $env:GITHUB_ENV -Append
+          "project_dir=$($packageJson.Directory.FullName)" |
+            Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Install dependencies
-        working-directory: ${{ env.PROJECT_DIR }}
+        working-directory: ${{ steps.extract.outputs.project_dir }}
         run: npm install
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Build installer
-        working-directory: ${{ env.PROJECT_DIR }}
+        working-directory: ${{ steps.extract.outputs.project_dir }}
         run: npm run dist:win:${{ matrix.arch }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -72,6 +79,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GIS-Management-Windows-${{ matrix.arch }}
-          path: ${{ env.PROJECT_DIR }}/dist/*.exe
+          path: ${{ steps.extract.outputs.project_dir }}/dist/*.exe
           if-no-files-found: error
           retention-days: 30
