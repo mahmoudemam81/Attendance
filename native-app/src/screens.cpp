@@ -194,7 +194,8 @@ void LayoutScreen(int screen) {
         int y = c.y;
         int bh = S(36);
         AddButton(ID_LEAVE_ADD, Rect(c.right() - S(130), y, S(130), bh), L"تسجيل إجازة", 0);
-        AddButton(ID_LEAVE_CANCEL, Rect(c.right() - S(130) - gap - S(130), y, S(130), bh), L"إلغاء المحدد", 2);
+        AddButton(ID_LEAVE_CANCEL, Rect(c.right() - S(130) - gap - S(130), y, S(130), bh), L"إلغاء المحدد", 2,
+                  a.leaveSel >= 0 && a.leaveSel < (int)a.leaves.size());
         int tablesTop = y + bh + gap;
         int avail = c.bottom() - tablesTop;
         int balH = (avail - gap) * 42 / 100;
@@ -221,7 +222,7 @@ void LayoutScreen(int screen) {
         g_permMonth = monthBox;
         AddButton(ID_PERM_ADD, Rect(monthBox.x - gap - S(34) - gap * 2 - S(130), y, S(130), bh), L"تسجيل إذن", 0);
         AddButton(ID_PERM_CANCEL, Rect(monthBox.x - gap - S(34) - gap * 2 - S(130) - gap - S(130), y, S(130), bh),
-                  L"إلغاء المحدد", 2);
+                  L"إلغاء المحدد", 2, a.permSel >= 0 && a.permSel < (int)a.perms.size());
         int top = y + bh + gap;
         int avail = c.bottom() - top;
         int sumH = (avail - gap) * 45 / 100;
@@ -270,7 +271,7 @@ void LayoutScreen(int screen) {
         AddButton(ID_BK_RESTORE, Rect(c.right() - S(180) - gap - S(180), by, S(180), S(36)), L"استعادة نسخة JSON", 1);
         g_bkAudit = Rect(c.x, by + S(36) + gap, c.w, c.bottom() - by - S(36) - gap);
         vector<Column> cols;
-        cols.push_back(Column(L"التوقيت", 180, AL_CENTER));
+        cols.push_back(Column(L"التوقيت", 250, AL_CENTER));
         cols.push_back(Column(L"العملية", 200, AL_RIGHT));
         cols.push_back(Column(L"التفاصيل", 600, AL_RIGHT));
         a.table.Set(g_bkAudit, cols, S(38), S(32));
@@ -451,8 +452,8 @@ void DrawLeaves(Graphics& g) {
     vector<Column> cols;
     cols.push_back(Column(L"العامل", 220, AL_RIGHT));
     cols.push_back(Column(L"النوع", 110, AL_CENTER));
-    cols.push_back(Column(L"من", 110, AL_CENTER));
-    cols.push_back(Column(L"إلى", 110, AL_CENTER));
+    cols.push_back(Column(L"من", 165, AL_CENTER));
+    cols.push_back(Column(L"إلى", 165, AL_CENTER));
     cols.push_back(Column(L"الأيام", 80, AL_CENTER));
     cols.push_back(Column(L"السنة", 80, AL_CENTER));
     cols.push_back(Column(L"ملاحظات", 240, AL_RIGHT));
@@ -475,8 +476,8 @@ void DrawLeaves(Graphics& g) {
             DrawStr(g, l.empName.empty() ? wstring(L"—") : l.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h),
                     a.fBody, kText, AL_RIGHT);
             DrawStr(g, l.type, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, kMuted, AL_CENTER);
-            DrawStr(g, l.from, Rect(c2.x, c2.y, c2.w, c2.h), a.fSmall, kMuted, AL_CENTER);
-            DrawStr(g, l.to, Rect(c3.x, c3.y, c3.w, c3.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, DateWithDay(l.from), Rect(c2.x, c2.y, c2.w, c2.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, DateWithDay(l.to), Rect(c3.x, c3.y, c3.w, c3.h), a.fSmall, kMuted, AL_CENTER);
             DrawStr(g, FormatNum(l.days, 2), Rect(c4.x, c4.y, c4.w, c4.h), a.fBody, kText, AL_CENTER);
             DrawStr(g, FormatInt(l.year), Rect(c5.x, c5.y, c5.w, c5.h), a.fSmall, kMuted, AL_CENTER);
             DrawStr(g, l.note, Rect(c6.x + S(10), c6.y, c6.w - S(20), c6.h), a.fSmall, kMuted, AL_RIGHT);
@@ -526,7 +527,7 @@ void DrawPermissions(Graphics& g) {
     log = Table();
     vector<Column> cols;
     cols.push_back(Column(L"العامل", 260, AL_RIGHT));
-    cols.push_back(Column(L"التاريخ", 140, AL_CENTER));
+    cols.push_back(Column(L"التاريخ", 185, AL_CENTER));
     cols.push_back(Column(L"ملاحظات", 400, AL_RIGHT));
     cols.push_back(Column(L"الحالة", 120, AL_CENTER));
     log.Set(g_permLogTable, cols, S(38), S(34));
@@ -544,7 +545,7 @@ void DrawPermissions(Graphics& g) {
             Rect c0 = log.CellRect(i, 0), c1 = log.CellRect(i, 1), c2 = log.CellRect(i, 2), c3 = log.CellRect(i, 3);
             DrawStr(g, p.empName.empty() ? wstring(L"—") : p.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h),
                     a.fBody, kText, AL_RIGHT);
-            DrawStr(g, p.date, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, DateWithDay(p.date), Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, kMuted, AL_CENTER);
             DrawStr(g, p.note, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fSmall, kMuted, AL_RIGHT);
             DrawStr(g, p.cancelled ? L"ملغى" : L"ساري", Rect(c3.x, c3.y, c3.w, c3.h), a.fSmall,
                     p.cancelled ? kRed : kGreen, AL_CENTER);
@@ -622,7 +623,7 @@ void DrawBackup(Graphics& g) {
             AuditEntry& e = a.audit[i];
             RowBg(g, a.table, i, false, false);
             Rect c0 = a.table.CellRect(i, 0), c1 = a.table.CellRect(i, 1), c2 = a.table.CellRect(i, 2);
-            DrawStr(g, e.at, Rect(c0.x, c0.y, c0.w, c0.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, TimestampWithDay(e.at), Rect(c0.x, c0.y, c0.w, c0.h), a.fSmall, kMuted, AL_CENTER);
             DrawStr(g, e.action, Rect(c1.x + S(10), c1.y, c1.w - S(20), c1.h), a.fBody, kText, AL_RIGHT);
             DrawStr(g, e.detail, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fSmall, kMuted, AL_RIGHT);
         }
@@ -683,6 +684,24 @@ void OnClick(int x, int y, bool right) {
             return;
         }
     }
+    if (a.screen == SC_LEAVES) {
+        int lr = g_leaveLog.RowAt(x, y);
+        if (lr >= 0 && lr < (int)a.leaves.size()) {
+            a.leaveSel = lr;
+            LayoutScreen(SC_LEAVES);
+            InvalidateRect(a.hwnd, nullptr, FALSE);
+        }
+        return;
+    }
+    if (a.screen == SC_PERMISSIONS) {
+        int pr = g_permLog.RowAt(x, y);
+        if (pr >= 0 && pr < (int)a.perms.size()) {
+            a.permSel = pr;
+            LayoutScreen(SC_PERMISSIONS);
+            InvalidateRect(a.hwnd, nullptr, FALSE);
+        }
+        return;
+    }
     int row = a.table.RowAt(x, y);
     int col = a.table.ColAt(x, y);
     if (row < 0) return;
@@ -728,16 +747,6 @@ void OnClick(int x, int y, bool right) {
             }
         }
         InvalidateRect(a.hwnd, nullptr, FALSE);
-        break;
-    }
-    case SC_LEAVES: {
-        int lr = g_leaveLog.RowAt(x, y);
-        if (lr >= 0 && lr < (int)a.leaves.size()) { a.leaveSel = lr; InvalidateRect(a.hwnd, nullptr, FALSE); }
-        break;
-    }
-    case SC_PERMISSIONS: {
-        int pr = g_permLog.RowAt(x, y);
-        if (pr >= 0 && pr < (int)a.perms.size()) { a.permSel = pr; InvalidateRect(a.hwnd, nullptr, FALSE); }
         break;
     }
     default: break;
