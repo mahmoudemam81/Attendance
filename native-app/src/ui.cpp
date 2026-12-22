@@ -517,6 +517,8 @@ void Shutdown() {
     if (g_gdiplusToken) { GdiplusShutdown(g_gdiplusToken); g_gdiplusToken = 0; }
 }
 
+static int GetEncoderClsid(const WCHAR* format, CLSID* pClsid);
+
 // ---------------- window capture (proves the title bar icon) ----------------
 bool CaptureWindow(const wstring& path) {
     App& a = A();
