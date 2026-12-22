@@ -77,6 +77,7 @@ private:
     wstring path_;
     bool QuickCheck(wstring& msg);
     bool SettingExistsRaw(const wstring& key, bool& found);
+    bool SettingValueRaw(const wstring& key, wstring& value, bool& found);
     bool EnsureColumn(const char* table, const char* column, const char* decl, wstring& err);
     bool EnsureSchemaExtras(wstring& err);
 };
