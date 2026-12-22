@@ -121,6 +121,9 @@ jobs:
           $p = Start-Process -FilePath 'dist\native\Attendance.exe' -ArgumentList '--windowshot','dist\native\screens\window.png' -PassThru -Wait
           Write-Host ("windowshot exit " + $p.ExitCode)
           if (-not (Test-Path 'dist\native\screens\window.png')) { throw 'window capture was not produced' }
+          $pd = Start-Process -FilePath 'dist\native\Attendance.exe' -ArgumentList '--windowshot','dist\native\screens\window-date.png','--attdate','2026-12-15' -PassThru -Wait
+          Write-Host ("date windowshot exit " + $pd.ExitCode)
+          if (-not (Test-Path 'dist\native\screens\window-date.png')) { throw 'date window capture was not produced' }
           Add-Type -AssemblyName System.Drawing
           $ico = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path 'dist\native\Attendance.exe').Path)
           if ($ico -eq $null) { throw 'the exe carries no icon resource' }
