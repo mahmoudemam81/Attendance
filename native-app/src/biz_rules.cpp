@@ -81,9 +81,15 @@ static bool ClearAttendanceLinks(Db& db, const wchar_t* column, const wstring& i
     return true;
 }
 
+// The link can live on either side: Attendance.SourceLeaveId (written whenever a day
+// is saved as a leave) or Leaves.SourceAttendanceId (written when a leave comes from
+// an attendance row). The attendance row is checked first.
 bool FetchLinkedLeaveId(Db& db, const wstring& attId, wstring& outId, wstring& err) {
     outId.clear();
     if (attId.empty()) return true;
+    wstring fwdLeave, fwdPerm;
+    if (!db.GetAttendanceLinks(attId, fwdLeave, fwdPerm, err)) return false;
+    if (!fwdLeave.empty()) { outId = fwdLeave; return true; }
     vector<vector<wstring> > rows;
     std::string sql = "SELECT Id FROM Leaves WHERE SourceAttendanceId=" +
                       WToUtf8(biz::SqlQuote(attId)) + " LIMIT 1";
@@ -95,6 +101,9 @@ bool FetchLinkedLeaveId(Db& db, const wstring& attId, wstring& outId, wstring& e
 bool FetchLinkedPermissionId(Db& db, const wstring& attId, wstring& outId, wstring& err) {
     outId.clear();
     if (attId.empty()) return true;
+    wstring fwdLeave, fwdPerm;
+    if (!db.GetAttendanceLinks(attId, fwdLeave, fwdPerm, err)) return false;
+    if (!fwdPerm.empty()) { outId = fwdPerm; return true; }
     vector<vector<wstring> > rows;
     std::string sql = "SELECT Id FROM Permissions WHERE SourceAttendanceId=" +
                       WToUtf8(biz::SqlQuote(attId)) + " LIMIT 1";
@@ -133,7 +142,77 @@ bool ResetAttendanceToDefault(Db& db, const wstring& attId, wstring& err) {
     if (rows.empty()) return true;
     wstring date = rows[0][0];
     wstring status = biz::DefaultStatusFor(date);
-    return db.UpdateAttendance(attId, status, L"", L"", false, err);
+    if (!db.UpdateAttendance(attId, status, L"", L"", false, err)) return false;
+    if (!db.SetAttendanceSource(attId, true, L"", err)) return false;
+    return db.SetAttendanceSource(attId, false, L"", err);
+}
+
+// Behaviour when one day of a leave is changed from the daily sheet.
+//   true  = split the leave: the changed day leaves it, the rest of the period stays
+//   false = cancel the whole leave
+// The user still chooses between the two; this is the current default, one line to flip.
+static const bool kSplitLeaveOnDayChange = true;
+
+// Take one day out of a leave. With the split default the days before and after the
+// day stay as leaves (this row keeps the first part, the second part becomes a new
+// row) and the attendance rows of the second part are re-pointed at it. Nothing is
+// deleted, and no other day is touched.
+static bool RemoveDayFromLeave(Db& db, LeaveRec& l, const wstring& day, wstring& note, wstring& err) {
+    note.clear();
+    if (day < l.from || day > l.to) return true;
+    if (!kSplitLeaveOnDayChange) {
+        if (!db.SetLeaveCancelled(l.id, true, err)) return false;
+        l.cancelled = true;
+        note = Fmt(L"اتلغت الإجازة كلها (%s إلى %s)", l.from.c_str(), l.to.c_str());
+        return true;
+    }
+    const wstring beforeTo = AddDaysIso(day, -1);
+    const wstring afterFrom = AddDaysIso(day, 1);
+    const bool hasBefore = (l.from <= beforeTo);
+    const bool hasAfter = (afterFrom <= l.to);
+    if (!hasBefore && !hasAfter) {
+        if (!db.SetLeaveCancelled(l.id, true, err)) return false;
+        l.cancelled = true;
+        note = L"الإجازة كانت يوم واحد فاتلغت";
+        return true;
+    }
+    if (hasBefore) {
+        LeaveRec first = l;
+        first.to = beforeTo;
+        first.srcAttId.clear();
+        first.days = biz::CountLeaveDays(db, l.empId, l.type, first.from, first.to, err);
+        if (first.days < 0) return false;
+        if (!db.UpdateLeave(first, err)) return false;
+    } else {
+        if (!db.SetLeaveCancelled(l.id, true, err)) return false;
+    }
+    if (hasAfter) {
+        LeaveRec second;
+        second.empId = l.empId;
+        second.type = l.type;
+        second.from = afterFrom;
+        second.to = l.to;
+        second.note = l.note;
+        second.year = l.year;
+        second.days = biz::CountLeaveDays(db, l.empId, l.type, second.from, second.to, err);
+        if (second.days < 0) return false;
+        if (!db.InsertLeave(second, err)) return false;
+        std::string sql = "UPDATE Attendance SET SourceLeaveId=" + WToUtf8(biz::SqlQuote(second.id)) +
+                          " WHERE EmpId=" + WToUtf8(biz::SqlQuote(l.empId)) +
+                          " AND AttDate>=" + WToUtf8(biz::SqlQuote(second.from)) +
+                          " AND AttDate<=" + WToUtf8(biz::SqlQuote(second.to)) +
+                          " AND SourceLeaveId=" + WToUtf8(biz::SqlQuote(l.id));
+        if (!db.Exec(sql.c_str(), err)) return false;
+    }
+    if (hasBefore && hasAfter) {
+        note = Fmt(L"اتقسمت الإجازة: اليوم خرج منها، وفضلت من %s إلى %s ومن %s إلى %s",
+                   l.from.c_str(), beforeTo.c_str(), afterFrom.c_str(), l.to.c_str());
+    } else if (hasBefore) {
+        note = Fmt(L"اتقصرت الإجازة على ما قبل اليوم: من %s إلى %s", l.from.c_str(), beforeTo.c_str());
+    } else {
+        note = Fmt(L"اتنقلت بداية الإجازة لبعد اليوم: من %s إلى %s", afterFrom.c_str(), l.to.c_str());
+    }
+    return true;
 }
 
 }  // namespace
@@ -224,6 +303,7 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
     if (!db.Begin(txErr)) { err = txErr; return false; }
     const int dateYear = _wtoi(YearOfIso(date).c_str());   // the year the record belongs to
     int saved = 0;
+    vector<wstring> notes;                                 // what happened to the linked leaves
     for (size_t i = 0; i < rows.size(); i++) {
         AttRow& r = rows[i];
         wstring status = r.status.empty() ? DefaultStatusFor(date) : r.status;
@@ -251,43 +331,95 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
         if (!FetchLinkedLeaveId(db, attId, linkedLeave, err)) { db.Rollback(); return false; }
         if (!FetchLinkedPermissionId(db, attId, linkedPerm, err)) { db.Rollback(); return false; }
 
+        // ---- the leave behind this day ---------------------------------------
+        // The day may belong to a leave recorded from the leaves screen (forward link
+        // on the attendance row) or to one created from an attendance row (reverse
+        // link). Either way the same leave row is updated, never duplicated.
+        LeaveRec linked;
+        bool hasLinked = false;
+        if (!linkedLeave.empty()) {
+            if (!db.GetLeave(linkedLeave, linked, hasLinked, err)) { db.Rollback(); return false; }
+            if (hasLinked && linked.cancelled) hasLinked = false;
+            if (hasLinked && (date < linked.from || date > linked.to)) hasLinked = false;
+        }
+        if (!hasLinked) linkedLeave.clear();
+
+        const wstring wantType = leaveType.empty() ? wstring(kLeaveAnnual) : leaveType;
+        bool newLeaveNeeded = false;
+        bool removeDay = false;
         if (status == kAttLeave) {
-            wstring type = leaveType.empty() ? wstring(kLeaveAnnual) : leaveType;
-            if (type != kLeaveSick) {
-                Employee emp;
-                bool found = false;
-                if (!db.GetEmployee(r.empId, dateYear, emp, found, err)) { db.Rollback(); return false; }
-                double entitled = (type == kLeaveAnnual) ? (double)emp.annualDays : (double)kCasualDaysPerYear;
-                double used = 0;
-                if (!db.UsedLeaveDays(r.empId, dateYear, type, linkedLeave, used, err)) { db.Rollback(); return false; }
-                if (used + 1 > entitled) {
-                    db.Rollback();
-                    msg = Fmt(L"الرصيد لا يكفي: %s — %s مستخدم %s من %s",
-                              r.empName.c_str(), type.c_str(), Num(used).c_str(), Num(entitled).c_str());
-                    return false;
-                }
-            }
-            LeaveRec l;
-            l.empId = r.empId;
-            l.type = type;
-            l.from = date;
-            l.to = date;
-            l.days = 1;
-            l.year = dateYear;
-            l.note = r.note;
-            l.srcAttId = attId;
-            if (!linkedLeave.empty()) {
-                l.id = linkedLeave;
-                if (!db.UpdateLeave(l, err)) { db.Rollback(); return false; }
+            if (hasLinked && linked.from == linked.to) {
+                // the leave is exactly this day: keep the row and take the new type
+            } else if (hasLinked && linked.type == wantType) {
+                // the day already sits inside a live leave of the same type: nothing to do
             } else {
-                if (!db.InsertLeave(l, err)) { db.Rollback(); return false; }
+                newLeaveNeeded = true;
+                removeDay = hasLinked;
             }
+        } else if (hasLinked) {
+            removeDay = true;
+        }
+
+        if (newLeaveNeeded && wantType != kLeaveSick) {
+            Employee emp;
+            bool found = false;
+            if (!db.GetEmployee(r.empId, dateYear, emp, found, err)) { db.Rollback(); return false; }
+            double entitled = (wantType == kLeaveAnnual) ? (double)emp.annualDays : (double)kCasualDaysPerYear;
+            double used = 0;
+            if (!db.UsedLeaveDays(r.empId, dateYear, wantType, linkedLeave, used, err)) { db.Rollback(); return false; }
+            if (used + 1 > entitled) {
+                db.Rollback();
+                msg = Fmt(L"الرصيد لا يكفي: %s — %s مستخدم %s من %s",
+                          r.empName.c_str(), wantType.c_str(), Num(used).c_str(), Num(entitled).c_str());
+                return false;
+            }
+        }
+
+        if (removeDay && hasLinked) {
+            wstring splitNote;
+            if (!RemoveDayFromLeave(db, linked, date, splitNote, err)) { db.Rollback(); return false; }
+            if (!splitNote.empty()) notes.push_back(r.empName + L": " + splitNote);
+            linkedLeave.clear();
+            hasLinked = false;
+        }
+
+        if (status == kAttLeave) {
+            if (hasLinked) {
+                LeaveRec upd = linked;
+                upd.from = date;
+                upd.to = date;
+                upd.type = wantType;
+                upd.days = 1;
+                upd.note = r.note;
+                upd.srcAttId = attId;
+                if (!db.UpdateLeave(upd, err)) { db.Rollback(); return false; }
+            } else {
+                LeaveRec l;
+                l.empId = r.empId;
+                l.type = wantType;
+                l.from = date;
+                l.to = date;
+                l.days = 1;
+                l.year = dateYear;
+                l.note = r.note;
+                l.srcAttId = attId;
+                if (!db.InsertLeave(l, err)) { db.Rollback(); return false; }
+                linkedLeave = l.id;
+            }
+            if (!db.SetAttendanceSource(attId, true, linkedLeave, err)) { db.Rollback(); return false; }
             if (!linkedPerm.empty()) {
                 if (!db.SetPermissionCancelled(linkedPerm, true, err)) { db.Rollback(); return false; }
+                if (!db.SetAttendanceSource(attId, false, L"", err)) { db.Rollback(); return false; }
             }
         } else if (status == kAttPermission) {
             wstring month = MonthOfIso(date);
-            if (linkedPerm.empty()) {
+            bool hasPerm = false;
+            PermRec linkedP;
+            if (!linkedPerm.empty()) {
+                if (!db.GetPermission(linkedPerm, linkedP, hasPerm, err)) { db.Rollback(); return false; }
+                if (hasPerm && (linkedP.cancelled || linkedP.date != date)) hasPerm = false;
+            }
+            if (!hasPerm) {
                 int used = 0;
                 if (!db.CountPermissions(r.empId, month, L"", used, err)) { db.Rollback(); return false; }
                 if (used + 1 > kPermissionsPerMonth) {
@@ -302,24 +434,29 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
                 p.note = r.note;
                 p.srcAttId = attId;
                 if (!db.InsertPermission(p, err)) { db.Rollback(); return false; }
+                linkedPerm = p.id;
             }
-            if (!linkedLeave.empty()) {
-                if (!db.SetLeaveCancelled(linkedLeave, true, err)) { db.Rollback(); return false; }
-            }
+            if (!db.SetAttendanceSource(attId, false, linkedPerm, err)) { db.Rollback(); return false; }
         } else {
-            if (!linkedLeave.empty()) {
-                if (!db.SetLeaveCancelled(linkedLeave, true, err)) { db.Rollback(); return false; }
-            }
             if (!linkedPerm.empty()) {
                 if (!db.SetPermissionCancelled(linkedPerm, true, err)) { db.Rollback(); return false; }
             }
+            if (!db.SetAttendanceSource(attId, true, L"", err)) { db.Rollback(); return false; }
+            if (!db.SetAttendanceSource(attId, false, L"", err)) { db.Rollback(); return false; }
         }
         saved++;
     }
+    wstring noteText;
+    for (size_t k = 0; k < notes.size(); k++) {
+        if (!noteText.empty()) noteText += L" | ";
+        noteText += notes[k];
+    }
     wstring auditDetail = Fmt(L"%s — %d عامل", date.c_str(), saved);
+    if (!noteText.empty()) auditDetail += L" — " + noteText;
     if (!db.AddAudit(L"حفظ الحضور اليومي", auditDetail, err)) { db.Rollback(); return false; }
     if (!db.Commit(txErr)) { err = txErr; db.Rollback(); return false; }
     msg = Fmt(L"تم حفظ حضور %s (%d عامل)", date.c_str(), saved);
+    if (!noteText.empty()) msg += L"\n" + noteText;
     return true;
 }
 
