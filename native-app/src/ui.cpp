@@ -573,6 +573,15 @@ void SaveScreenshots(const wstring& folder) {
     a.height = h;
     for (int i = 0; i < SC_COUNT; i++) {
         Navigate(i);
+        // select the first log row so the diagnostic shot shows the selection
+        if (i == SC_LEAVES && a.leaveSel < 0 && !a.leaves.empty()) {
+            a.leaveSel = 0;
+            LayoutScreen(SC_LEAVES);
+        }
+        if (i == SC_PERMISSIONS && a.permSel < 0 && !a.perms.empty()) {
+            a.permSel = 0;
+            LayoutScreen(SC_PERMISSIONS);
+        }
         Bitmap bmp(w, h, PixelFormat32bppARGB);
         {
             Graphics g(&bmp);
