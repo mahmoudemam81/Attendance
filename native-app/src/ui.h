@@ -3,6 +3,7 @@
 #include "models.h"
 #include "db.h"
 #include "business.h"
+#include "theme.h"
 
 namespace ui {
 
