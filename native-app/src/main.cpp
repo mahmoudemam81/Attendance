@@ -80,7 +80,9 @@ static void RunScreenshots(const wstring& folder) {
     SaveScreenshots(folder);
     // one more shot of the daily sheet at a date that is not today, so the build proves
     // the date field, its weekday label and the header date all follow the selection
-    a.attDate = AddDaysIso(TodayIso(), -4);
+    wstring other = AddDaysIso(TodayIso(), -4);
+    while (IsWeekendIso(other)) other = AddDaysIso(other, -1);
+    a.attDate = other;
     Navigate(SC_ATTENDANCE);
     LoadAttendance();
     LayoutScreen(SC_ATTENDANCE);
