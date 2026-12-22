@@ -59,6 +59,12 @@ static void SeedDemoData() {
         pm.note = L"إذن ساعتين";
         wstring perr, pmsg;
         biz::RecordPermission(a.db, pm, perr, pmsg);
+        PermRec pm2;
+        pm2.empId = existing[3].id;
+        pm2.empName = existing[3].name;
+        pm2.date = AddDaysIso(TodayIso(), -1);
+        pm2.note = L"إذن ساعة";
+        biz::RecordPermission(a.db, pm2, perr, pmsg);
     }
     a.db.AddAudit(L"تهيئة بيانات تجريبية", L"تشغيل وضع لقطات الشاشة", err);
 }
