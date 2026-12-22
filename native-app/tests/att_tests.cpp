@@ -321,6 +321,113 @@ static void T13_AttendanceYearOfDate() {
               Num(used2025).c_str(), Num(used2026).c_str(), f.msg.c_str()));
 }
 
+// 14) recording a leave writes the daily attendance sheet (reverse sync)
+static void T14_LeaveWritesAttendance() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"14) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    bool ok = f.AddLeave(e, kLeaveAnnual, L"2026-12-23", L"2026-12-28");
+    const wchar_t* days[6] = { L"2026-12-23", L"2026-12-24", L"2026-12-25", L"2026-12-26", L"2026-12-27", L"2026-12-28" };
+    int leaveDays = 0, emptyDays = 0;
+    bool typeOk = true;
+    for (int i = 0; i < 6; i++) {
+        AttRow row;
+        bool found = false;
+        f.db.GetAttendanceRow(e.id, days[i], row, found, f.err);
+        if (found) {
+            if (row.status == kAttLeave) leaveDays++;
+            if (row.status == kAttLeave && row.leaveType != kLeaveAnnual) typeOk = false;
+        } else {
+            emptyDays++;
+        }
+    }
+    Check(ok && leaveDays == 4 && emptyDays == 2 && typeOk,
+          L"14) تسجيل إجازة اعتيادية 23→28/12 يكتب 4 أيام «إجازة» في الحضور بنوعها، والويكند يفضل فاضي",
+          Fmt(L"leaveDays=%d emptyDays=%d typeOk=%d msg=%ls", leaveDays, emptyDays, (int)typeOk, f.msg.c_str()));
+}
+
+// 15) cancelling that leave clears the attendance days again
+static void T15_CancelLeaveClearsAttendance() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"15) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    LeaveRec l;
+    if (!f.AddLeave(e, kLeaveAnnual, L"2026-12-23", L"2026-12-28", &l)) {
+        Check(false, L"15) تسجيل إجازة للاختبار", f.msg);
+        return;
+    }
+    bool cancelled = biz::CancelLeave(f.db, l.id, f.err, f.msg);
+    const wchar_t* days[4] = { L"2026-12-23", L"2026-12-24", L"2026-12-27", L"2026-12-28" };
+    int restored = 0;
+    for (int i = 0; i < 4; i++) {
+        AttRow row;
+        bool found = false;
+        f.db.GetAttendanceRow(e.id, days[i], row, found, f.err);
+        if (found && row.status == biz::DefaultStatusFor(days[i])) restored++;
+    }
+    double used = f.Used(e.id, 2026, kLeaveAnnual);
+    Check(cancelled && restored == 4 && used == 0,
+          L"15) إلغاء الإجازة يرجّع أيام الحضور للحالة الافتراضية ويرجّع الرصيد",
+          Fmt(L"cancelled=%d restored=%d used=%ls", (int)cancelled, restored, Num(used).c_str()));
+}
+
+// 16) a permission shows on the daily sheet as "إذن"
+static void T16_PermissionWritesAttendance() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"16) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    PermRec p;
+    p.empId = e.id;
+    p.empName = e.name;
+    p.date = L"2026-12-22";
+    p.note = L"ساعتين";
+    bool ok = biz::RecordPermission(f.db, p, f.err, f.msg);
+    AttRow row;
+    bool found = false;
+    f.db.GetAttendanceRow(e.id, L"2026-12-22", row, found, f.err);
+    Check(ok && found && row.status == kAttPermission,
+          L"16) تسجيل إذن في 22/12 يظهر في الحضور بحالة «إذن»",
+          Fmt(L"ok=%d found=%d status=%ls msg=%ls", (int)ok, (int)found, row.status.c_str(), f.msg.c_str()));
+}
+
+// 17) a manual status inside the leave range is never overwritten
+static void T17_ManualStatusSurvives() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"17) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    wstring er;
+    f.db.InsertAttendance(NewId(), e.id, L"2026-12-24", kAttAbsent, L"", L"بدون إخطار", false, er);
+    bool ok = f.AddLeave(e, kLeaveAnnual, L"2026-12-23", L"2026-12-24");
+    AttRow absent;
+    bool foundAbsent = false;
+    f.db.GetAttendanceRow(e.id, L"2026-12-24", absent, foundAbsent, f.err);
+    AttRow first;
+    bool foundFirst = false;
+    f.db.GetAttendanceRow(e.id, L"2026-12-23", first, foundFirst, f.err);
+    Check(ok && foundAbsent && absent.status == kAttAbsent && foundFirst && first.status == kAttLeave,
+          L"17) يوم عليه «غائب» يدوي داخل فترة الإجازة مايتلمسش، وباقي الأيام تتكتب «إجازة»",
+          Fmt(L"ok=%d absentStatus=%ls firstStatus=%ls", (int)ok, absent.status.c_str(), first.status.c_str()));
+}
+
+// 18) cancelling a permission clears its attendance day
+static void T18_CancelPermissionClearsAttendance() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"18) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    PermRec p;
+    p.empId = e.id;
+    p.empName = e.name;
+    p.date = L"2026-12-22";
+    bool ok = biz::RecordPermission(f.db, p, f.err, f.msg);
+    bool cancelled = ok && biz::CancelPermission(f.db, p.id, f.err, f.msg);
+    AttRow row;
+    bool found = false;
+    f.db.GetAttendanceRow(e.id, L"2026-12-22", row, found, f.err);
+    Check(ok && cancelled && found && row.status == biz::DefaultStatusFor(L"2026-12-22"),
+          L"18) إلغاء الإذن يرجّع يوم الحضور للحالة الافتراضية",
+          Fmt(L"ok=%d cancelled=%d status=%ls", (int)ok, (int)cancelled, row.status.c_str()));
+}
+
 int main() {
     SetConsoleOutputCP(CP_UTF8);
     printf("Attendance native - leave / balance / permission rule tests\n");
@@ -338,6 +445,11 @@ int main() {
     T11_ManualRecordInsideLeave();
     T12_ZeroDaysRefused();
     T13_AttendanceYearOfDate();
+    T14_LeaveWritesAttendance();
+    T15_CancelLeaveClearsAttendance();
+    T16_PermissionWritesAttendance();
+    T17_ManualStatusSurvives();
+    T18_CancelPermissionClearsAttendance();
     printf("===========================================================\n");
     printf("passed: %d   failed: %d   total: %d\n", g_pass, g_fail, g_num);
     printf("%s\n", g_fail == 0 ? "ALL TESTS PASSED" : "TESTS FAILED");
