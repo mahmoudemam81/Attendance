@@ -4,6 +4,83 @@ namespace {
 
 wstring Num(double v) { return FormatNum(v, 2); }
 
+
+// ---------- reverse sync: a stored leave / permission writes the daily sheet ----------
+// A day is written only when it is empty or carries a default/auto status
+// ("حاضر" or "راحة أسبوعية"). A manual status such as غائب / مأمورية / عطلة رسمية
+// is never overwritten, and such a day is not counted as a leave day either.
+static bool SyncLeaveToAttendance(Db& db, const LeaveRec& l, wstring& err) {
+    wstring d = l.from;
+    while (d <= l.to) {
+        bool found = false;
+        wstring status;
+        if (!db.AttendanceHasRecord(l.empId, d, found, status, err)) return false;
+        bool counted = (l.type == kLeaveSick) ? true : !IsWeekendIso(d);
+        if (!counted && found && status != kAttWeeklyRest) counted = true;
+        if (counted) {
+            if (!found) {
+                wstring attId = NewId();
+                if (!db.InsertAttendance(attId, l.empId, d, kAttLeave, l.type, L"", false, err)) return false;
+                std::string sql = "UPDATE Attendance SET SourceLeaveId=" + WToUtf8(biz::SqlQuote(l.id)) +
+                                  " WHERE Id=" + WToUtf8(biz::SqlQuote(attId));
+                if (!db.Exec(sql.c_str(), err)) return false;
+            } else if (status == kAttPresent || status == kAttWeeklyRest) {
+                AttRow row;
+                bool rowFound = false;
+                if (!db.GetAttendanceRow(l.empId, d, row, rowFound, err)) return false;
+                if (!db.UpdateAttendance(row.existingId, kAttLeave, l.type, row.note, false, err)) return false;
+                std::string sql = "UPDATE Attendance SET SourceLeaveId=" + WToUtf8(biz::SqlQuote(l.id)) +
+                                  " WHERE Id=" + WToUtf8(biz::SqlQuote(row.existingId));
+                if (!db.Exec(sql.c_str(), err)) return false;
+            }
+        }
+        d = AddDaysIso(d, 1);
+    }
+    return true;
+}
+
+static bool SyncPermissionToAttendance(Db& db, const PermRec& p, wstring& err) {
+    bool found = false;
+    wstring status;
+    if (!db.AttendanceHasRecord(p.empId, p.date, found, status, err)) return false;
+    if (!found) {
+        wstring attId = NewId();
+        if (!db.InsertAttendance(attId, p.empId, p.date, kAttPermission, L"", p.note, false, err)) return false;
+        std::string sql = "UPDATE Attendance SET SourcePermissionId=" + WToUtf8(biz::SqlQuote(p.id)) +
+                          " WHERE Id=" + WToUtf8(biz::SqlQuote(attId));
+        return db.Exec(sql.c_str(), err);
+    }
+    if (status == kAttPresent || status == kAttWeeklyRest) {
+        AttRow row;
+        bool rowFound = false;
+        if (!db.GetAttendanceRow(p.empId, p.date, row, rowFound, err)) return false;
+        if (!db.UpdateAttendance(row.existingId, kAttPermission, L"", row.note, false, err)) return false;
+        std::string sql = "UPDATE Attendance SET SourcePermissionId=" + WToUtf8(biz::SqlQuote(p.id)) +
+                          " WHERE Id=" + WToUtf8(biz::SqlQuote(row.existingId));
+        return db.Exec(sql.c_str(), err);
+    }
+    return true;
+}
+
+// Undo the reverse sync: every attendance row that points at this leave / permission
+// goes back to the default status for its own date and loses the link.
+static bool ClearAttendanceLinks(Db& db, const wchar_t* column, const wstring& id, wstring& err) {
+    vector<vector<wstring> > rows;
+    std::string sql = "SELECT Id, AttDate FROM Attendance WHERE ";
+    sql += WToUtf8(column);
+    sql += "=" + WToUtf8(biz::SqlQuote(id));
+    if (!db.QueryRows(sql, rows, err)) return false;
+    for (size_t i = 0; i < rows.size(); i++) {
+        if (rows[i].size() < 2) continue;
+        if (!db.UpdateAttendance(rows[i][0], biz::DefaultStatusFor(rows[i][1]), L"", L"", false, err)) return false;
+        std::string clear = "UPDATE Attendance SET ";
+        clear += WToUtf8(column);
+        clear += "=NULL WHERE Id=" + WToUtf8(biz::SqlQuote(rows[i][0]));
+        if (!db.Exec(clear.c_str(), err)) return false;
+    }
+    return true;
+}
+
 bool FetchLinkedLeaveId(Db& db, const wstring& attId, wstring& outId, wstring& err) {
     outId.clear();
     if (attId.empty()) return true;
@@ -278,6 +355,7 @@ bool biz::RecordLeave(Db& db, LeaveRec& l, wstring& err, wstring& msg) {
     l.cancelled = false;
     if (!db.Begin(err)) return false;
     if (!db.InsertLeave(l, err)) { db.Rollback(); return false; }
+    if (!SyncLeaveToAttendance(db, l, err)) { db.Rollback(); return false; }
     wstring detail = Fmt(L"%s — %s من %s إلى %s (%s يوم)", l.empName.c_str(), l.type.c_str(),
                          l.from.c_str(), l.to.c_str(), Num(days).c_str());
     if (!db.AddAudit(L"تسجيل إجازة", detail, err)) { db.Rollback(); return false; }
@@ -293,6 +371,7 @@ bool biz::CancelLeave(Db& db, const wstring& id, wstring& err, wstring& msg) {
     if (!found) { msg = L"سجل الإجازة غير موجود."; return false; }
     if (!db.Begin(err)) return false;
     if (!db.SetLeaveCancelled(id, true, err)) { db.Rollback(); return false; }
+    if (!ClearAttendanceLinks(db, L"SourceLeaveId", id, err)) { db.Rollback(); return false; }
     if (!l.srcAttId.empty()) {
         if (!ResetAttendanceToDefault(db, l.srcAttId, err)) { db.Rollback(); return false; }
     }
@@ -316,6 +395,7 @@ bool biz::RecordPermission(Db& db, PermRec& p, wstring& err, wstring& msg) {
     }
     if (!db.Begin(err)) return false;
     if (!db.InsertPermission(p, err)) { db.Rollback(); return false; }
+    if (!SyncPermissionToAttendance(db, p, err)) { db.Rollback(); return false; }
     wstring detail = Fmt(L"%s — %s", p.empName.c_str(), p.date.c_str());
     if (!db.AddAudit(L"تسجيل إذن", detail, err)) { db.Rollback(); return false; }
     if (!db.Commit(err)) { db.Rollback(); return false; }
@@ -330,6 +410,7 @@ bool biz::CancelPermission(Db& db, const wstring& id, wstring& err, wstring& msg
     if (!found) { msg = L"سجل الإذن غير موجود."; return false; }
     if (!db.Begin(err)) return false;
     if (!db.SetPermissionCancelled(id, true, err)) { db.Rollback(); return false; }
+    if (!ClearAttendanceLinks(db, L"SourcePermissionId", id, err)) { db.Rollback(); return false; }
     if (!p.srcAttId.empty()) {
         if (!ResetAttendanceToDefault(db, p.srcAttId, err)) { db.Rollback(); return false; }
     }
