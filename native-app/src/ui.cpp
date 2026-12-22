@@ -684,6 +684,22 @@ bool AskBox(const wstring& text) {
 }
 
 // ---------------- window procedure ----------------
+// The native EDIT controls must follow the theme: without this they are painted
+// with the default white system colours inside the dark window.
+static COLORREF ToColorRef(const Color& c) { return RGB(c.GetR(), c.GetG(), c.GetB()); }
+
+static HBRUSH FieldBrush() {
+    static HBRUSH brush = nullptr;
+    static COLORREF made = 0xFFFFFFFF;
+    COLORREF want = ToColorRef(kCard);
+    if (!brush || made != want) {
+        if (brush) DeleteObject(brush);
+        brush = CreateSolidBrush(want);
+        made = want;
+    }
+    return brush;
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     App& a = A();
     switch (msg) {
@@ -698,6 +714,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_ERASEBKGND:
         return 1;
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC: {
+        HDC hdc = (HDC)wp;
+        SetTextColor(hdc, ToColorRef(kText));
+        SetBkColor(hdc, ToColorRef(kCard));
+        return (LRESULT)FieldBrush();
+    }
     case WM_PAINT:
         Paint(hwnd);
         return 0;
