@@ -39,6 +39,27 @@ static void SeedDemoData() {
         if (i == 4) { status = kAttMission; note = L"مأمورية خارجية"; }
         a.db.InsertAttendance(id, existing[i].id, TodayIso(), status, leaveType, note, false, err);
     }
+    // one leave and one permission so the logs have rows in the diagnostic shots
+    if (existing.size() > 2) {
+        LeaveRec lv;
+        lv.empId = existing[2].id;
+        lv.empName = existing[2].name;
+        lv.type = kLeaveAnnual;
+        lv.from = AddDaysIso(TodayIso(), -2);
+        lv.to = AddDaysIso(TodayIso(), 2);
+        lv.note = L"إجازة سنوية";
+        wstring lerr, lmsg;
+        biz::RecordLeave(a.db, lv, lerr, lmsg);
+    }
+    if (existing.size() > 3) {
+        PermRec pm;
+        pm.empId = existing[3].id;
+        pm.empName = existing[3].name;
+        pm.date = TodayIso();
+        pm.note = L"إذن ساعتين";
+        wstring perr, pmsg;
+        biz::RecordPermission(a.db, pm, perr, pmsg);
+    }
     a.db.AddAudit(L"تهيئة بيانات تجريبية", L"تشغيل وضع لقطات الشاشة", err);
 }
 
