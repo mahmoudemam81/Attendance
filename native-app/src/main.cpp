@@ -64,14 +64,25 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     wstring shotFolder;
+    wstring themeName;
     bool shotMode = false;
     for (int i = 1; i < argc; i++) {
         if (lstrcmpiW(argv[i], L"--screenshots") == 0 && i + 1 < argc) {
             shotMode = true;
             shotFolder = argv[i + 1];
             i++;
+        } else if (lstrcmpiW(argv[i], L"--theme") == 0 && i + 1 < argc) {
+            themeName = argv[i + 1];
+            i++;
         }
     }
+
+    int themeIndex = ATT_THEME_DEFAULT;
+    if (!themeName.empty()) {
+        int found = ThemeIndexFromName(themeName);
+        if (found >= 0) themeIndex = found;
+    }
+    ApplyTheme(themeIndex);
 
     App& a = A();
     wstring folder = ExeFolder();
