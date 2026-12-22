@@ -103,6 +103,28 @@ bool FetchLinkedPermissionId(Db& db, const wstring& attId, wstring& outId, wstri
     return true;
 }
 
+// Item 5: a new leave may not overlap another live (non-cancelled) leave of the
+// same employee. Existing rows are only read here, never changed or removed.
+static bool FindOverlappingLeave(Db& db, const wstring& empId, const wstring& from,
+                                 const wstring& to, const wstring& exceptId,
+                                 LeaveRec& hit, bool& found, wstring& err) {
+    found = false;
+    std::string sql = "SELECT Id, LeaveType, FromDate, ToDate FROM Leaves WHERE EmpId=" +
+                      WToUtf8(biz::SqlQuote(empId)) + " AND IsCancelled=0 AND FromDate<=" +
+                      WToUtf8(biz::SqlQuote(to)) + " AND ToDate>=" + WToUtf8(biz::SqlQuote(from));
+    if (!exceptId.empty()) sql += " AND Id<>" + WToUtf8(biz::SqlQuote(exceptId));
+    sql += " ORDER BY FromDate LIMIT 1";
+    vector<vector<wstring> > rows;
+    if (!db.QueryRows(sql, rows, err)) return false;
+    if (rows.empty() || rows[0].size() < 4) return true;
+    hit.id = rows[0][0];
+    hit.type = rows[0][1];
+    hit.from = rows[0][2];
+    hit.to = rows[0][3];
+    found = true;
+    return true;
+}
+
 bool ResetAttendanceToDefault(Db& db, const wstring& attId, wstring& err) {
     if (attId.empty()) return true;
     vector<vector<wstring> > rows;
@@ -327,6 +349,20 @@ bool biz::RecordLeave(Db& db, LeaveRec& l, wstring& err, wstring& msg) {
     if (l.empId.empty()) { msg = L"اختر العامل."; return false; }
     if (!IsIsoDate(l.from) || !IsIsoDate(l.to)) { msg = L"تواريخ الإجازة غير صحيحة."; return false; }
     if (l.from > l.to) { msg = L"تاريخ البداية بعد تاريخ النهاية."; return false; }
+    // Overlap guard. Adjacent periods are accepted. A leave that came from an
+    // attendance row (srcAttId) is an update of that row, so it is exempt.
+    if (l.srcAttId.empty()) {
+        LeaveRec hit;
+        bool hitFound = false;
+        if (!FindOverlappingLeave(db, l.empId, l.from, l.to, l.id, hit, hitFound, err)) return false;
+        if (hitFound) {
+            msg = Fmt(L"مرفوض: الفترة من %s إلى %s متداخلة مع إجازة %s للعامل نفسه من %s إلى %s. "
+                      L"عدّل الفترة أو ألغِ الإجازة القديمة أولًا.",
+                      DateWithDay(l.from).c_str(), DateWithDay(l.to).c_str(), hit.type.c_str(),
+                      DateWithDay(hit.from).c_str(), DateWithDay(hit.to).c_str());
+            return false;
+        }
+    }
     if (YearOfIso(l.from) != YearOfIso(l.to)) {
         msg = L"الإجازة لا تعبر رأس السنة — سجّلها على فترتين.";
         return false;
