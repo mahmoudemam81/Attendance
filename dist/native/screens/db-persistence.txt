@@ -1,0 +1,17 @@
+Attendance native - database persistence check
+db file: D:\a\Attendance\Attendance\dist\native\data\attendance.db
+db size: 86016 bytes
+row counts before reopening the app:
+  Employees 6
+  Attendance 6
+  Leaves 0
+  Permissions 0
+  AuditLog 1
+row counts after reopening the app:
+  Employees 6
+  Attendance 6
+  Leaves 0
+  Permissions 0
+  AuditLog 1
+automatic first-run backups: 1
+  attendance-20261222-101454.db
