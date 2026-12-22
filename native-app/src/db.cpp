@@ -77,6 +77,10 @@ const char* kSchema =
     "CREATE VIEW IF NOT EXISTS vLeaveUsage AS SELECT EmpId, LeaveYear, LeaveType, SUM(Days) AS UsedDays"
     "  FROM Leaves WHERE IsCancelled = 0 GROUP BY EmpId, LeaveYear, LeaveType;";
 
+// Bump this only when an additive schema change is added to EnsureSchemaExtras.
+// A file written by an older version gets a fresh safety copy before the change.
+static const wchar_t* kSchemaVersion = L"1";
+
 }  // namespace
 
 static bool FileExistsW(const wstring& p) {
@@ -127,6 +131,26 @@ bool Db::SettingExistsRaw(const wstring& key, bool& found) {
     std::string k = WToUtf8(key);
     sqlite3_bind_text(st, 1, k.c_str(), (int)k.size(), SQLITE_TRANSIENT);
     found = (sqlite3_step(st) == SQLITE_ROW);
+    sqlite3_finalize(st);
+    return true;
+}
+
+bool Db::SettingValueRaw(const wstring& key, wstring& value, bool& found) {
+    value.clear();
+    found = false;
+    if (!db_) return false;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT Value FROM Settings WHERE Key=?1", -1, &st, nullptr) != SQLITE_OK) {
+        if (st) sqlite3_finalize(st);
+        return false;   // older file without a Settings table: treated as "no version stored"
+    }
+    std::string k = WToUtf8(key);
+    sqlite3_bind_text(st, 1, k.c_str(), (int)k.size(), SQLITE_TRANSIENT);
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        const unsigned char* t = sqlite3_column_text(st, 0);
+        if (t) value = Utf8ToW((const char*)t);
+        found = true;
+    }
     sqlite3_finalize(st);
     return true;
 }
@@ -233,11 +257,17 @@ bool Db::Open(const wstring& path, wstring& err, wstring& notice) {
     Exec("PRAGMA synchronous=FULL;", pragmaErr);
     Exec("PRAGMA foreign_keys=ON;", pragmaErr);
 
-    // One-time safety copy of an existing database, taken before any schema work.
+    // Safety copy of an existing database, taken before any schema work: on the
+    // first open of an existing file, and again whenever the file was written by
+    // an older schema version, so an upgrade can never run without a copy.
     if (existed) {
         bool done = false;
         SettingExistsRaw(L"FirstRunBackupDone", done);
-        if (!done) {
+        wstring fileVersion;
+        bool hasVersion = false;
+        SettingValueRaw(L"SchemaVersion", fileVersion, hasVersion);
+        bool versionUpgrade = !hasVersion || fileVersion != kSchemaVersion;
+        if (!done || versionUpgrade) {
             wstring bdir = JoinPath(ParentFolder(path), L"backups");
             if (EnsureFolder(bdir)) {
                 wstring target = JoinPath(bdir, L"attendance-" + StampForFile() + L".db");
@@ -256,7 +286,7 @@ bool Db::Open(const wstring& path, wstring& err, wstring& notice) {
     bool found = false;
     if (!GetSetting(L"SchemaVersion", v, found, err)) return false;
     if (!found) {
-        if (!SetSetting(L"SchemaVersion", L"1", err)) return false;
+        if (!SetSetting(L"SchemaVersion", kSchemaVersion, err)) return false;
     }
     if (existed) SetSetting(L"FirstRunBackupDone", NowStamp(), err);
     return true;
