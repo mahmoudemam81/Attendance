@@ -14,4 +14,4 @@ row counts after reopening the app:
   Permissions 1
   AuditLog 3
 automatic first-run backups: 1
-  attendance-20261222-105238.db
+  attendance-20261222-105357.db
