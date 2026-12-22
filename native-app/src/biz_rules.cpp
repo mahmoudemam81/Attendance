@@ -384,7 +384,8 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
         }
 
         if (status == kAttLeave) {
-            if (hasLinked) {
+            if (hasLinked && linked.from == linked.to) {
+                // one-day leave: keep the row and take the new type
                 LeaveRec upd = linked;
                 upd.from = date;
                 upd.to = date;
@@ -393,7 +394,8 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
                 upd.note = r.note;
                 upd.srcAttId = attId;
                 if (!db.UpdateLeave(upd, err)) { db.Rollback(); return false; }
-            } else {
+            } else if (!hasLinked) {
+                // the day is not inside a live leave yet: give it its own one-day record
                 LeaveRec l;
                 l.empId = r.empId;
                 l.type = wantType;
