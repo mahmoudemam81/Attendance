@@ -428,6 +428,173 @@ static void T18_CancelPermissionClearsAttendance() {
           Fmt(L"ok=%d cancelled=%d status=%ls", (int)ok, (int)cancelled, row.status.c_str()));
 }
 
+
+// 19) a new leave may not overlap a live leave of the same employee
+static void T19_OverlapRejected() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"19) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    bool first = f.AddLeave(e, kLeaveAnnual, L"2026-12-13", L"2026-12-17");
+    bool second = f.AddLeave(e, kLeaveCasual, L"2026-12-16", L"2026-12-20");
+    double annual = f.Used(e.id, 2026, kLeaveAnnual);
+    double casual = f.Used(e.id, 2026, kLeaveCasual);
+    bool showsOld = f.msg.find(L"2026-12-13") != wstring::npos &&
+                    f.msg.find(L"2026-12-17") != wstring::npos &&
+                    f.msg.find(L"متداخل") != wstring::npos;
+    Check(first && !second && showsOld && annual == 5 && casual == 0,
+          L"19) إجازة متداخلة (16-20 مع 13-17) مرفوضة برسالة توضح الإجازة المتداخلة وفترتها",
+          Fmt(L"first=%d second=%d annual=%ls casual=%ls msg=%ls", (int)first, (int)second,
+              Num(annual).c_str(), Num(casual).c_str(), f.msg.c_str()));
+}
+
+// 20) back-to-back periods are not an overlap
+static void T20_AdjacentAccepted() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"20) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    bool first = f.AddLeave(e, kLeaveAnnual, L"2026-12-13", L"2026-12-16");
+    bool second = f.AddLeave(e, kLeaveAnnual, L"2026-12-17", L"2026-12-17");
+    double used = f.Used(e.id, 2026, kLeaveAnnual);
+    Check(first && second && used == 5,
+          L"20) إجازة تبدأ في اليوم التالي لنهاية السابقة (17/12 بعد 13-16) مقبولة",
+          Fmt(L"first=%d second=%d used=%ls msg=%ls", (int)first, (int)second, Num(used).c_str(), f.msg.c_str()));
+}
+
+// 21) a cancelled leave does not block a new one
+static void T21_CancelledDoesNotBlock() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"21) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    LeaveRec l1;
+    bool first = f.AddLeave(e, kLeaveAnnual, L"2026-12-13", L"2026-12-17", &l1);
+    bool cancelled = first && biz::CancelLeave(f.db, l1.id, f.err, f.msg);
+    bool second = f.AddLeave(e, kLeaveCasual, L"2026-12-15", L"2026-12-16");
+    double casual = f.Used(e.id, 2026, kLeaveCasual);
+    Check(first && cancelled && second && casual == 2,
+          L"21) الإجازة الملغاة متتحسبش في منع التداخل - إجازة جديدة في نفس الفترة مقبولة",
+          Fmt(L"first=%d cancel=%d second=%d casual=%ls msg=%ls", (int)first, (int)cancelled,
+              (int)second, Num(casual).c_str(), f.msg.c_str()));
+}
+
+// 22) overlapping rows that already exist are never touched; only the new one is refused
+static void T22_OldOverlapsUntouched() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"22) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    wstring er;
+    LeaveRec a;
+    a.empId = e.id; a.empName = e.name; a.type = kLeaveAnnual;
+    a.from = L"2026-12-13"; a.to = L"2026-12-17"; a.days = 5; a.year = 2026;
+    f.db.InsertLeave(a, er);
+    LeaveRec b;
+    b.empId = e.id; b.empName = e.name; b.type = kLeaveAnnual;
+    b.from = L"2026-12-15"; b.to = L"2026-12-19"; b.days = 5; b.year = 2026;
+    f.db.InsertLeave(b, er);
+    bool third = f.AddLeave(e, kLeaveAnnual, L"2026-12-16", L"2026-12-16");
+    vector<LeaveRec> leaves;
+    f.db.LoadLeaves(2026, leaves, f.err);
+    int live = 0;
+    bool sameDates = false;
+    for (size_t i = 0; i < leaves.size(); i++) {
+        if (leaves[i].empId != e.id) continue;
+        if (!leaves[i].cancelled) live++;
+    }
+    for (size_t i = 0; i < leaves.size(); i++) {
+        if (leaves[i].from == L"2026-12-15" && leaves[i].to == L"2026-12-19") sameDates = true;
+    }
+    Check(!third && leaves.size() == 2 && live == 2 && sameDates &&
+          f.msg.find(L"متداخل") != wstring::npos,
+          L"22) إجازتان قديمتان متداخلتان تفضل زي ما هي، والجديدة بس هي المرفوضة",
+          Fmt(L"third=%d leaves=%d live=%d same=%d msg=%ls", (int)third, (int)leaves.size(),
+              live, (int)sameDates, f.msg.c_str()));
+}
+
+// 23) an existing database file keeps every row when the new build opens it, and a
+//     safety copy is taken before anything else happens
+static void T23_ReopenKeepsData() {
+    wchar_t tmp[MAX_PATH];
+    if (!GetTempPathW(MAX_PATH, tmp)) { Check(false, L"23) مجلد مؤقت"); return; }
+    wstring dir = JoinPath(wstring(tmp), L"att_test_" + NewId());
+    if (!EnsureFolder(dir)) { Check(false, L"23) إنشاء مجلد الاختبار"); return; }
+    wstring path = JoinPath(dir, L"attendance.db");
+    wstring err, notice;
+    int empsBefore = 0, attBefore = 0, leavesBefore = 0;
+    {
+        Db db;
+        if (!db.Open(path, err, notice)) { Check(false, L"23) إنشاء قاعدة ملف", err); return; }
+        Employee e;
+        e.no = L"7001";
+        e.name = L"عامل محفوظ";
+        e.status = kSvcActive;
+        e.annualDays = 21;
+        if (!db.InsertEmployee(e, 2026, err)) { Check(false, L"23) إدخال عامل", err); return; }
+        db.InsertAttendance(NewId(), e.id, L"2026-12-20", kAttPresent, L"", L"سجل قديم", false, err);
+        LeaveRec lv;
+        lv.empId = e.id;
+        lv.empName = e.name;
+        lv.type = kLeaveAnnual;
+        lv.from = L"2026-12-21";
+        lv.to = L"2026-12-22";
+        lv.note = L"إجازة قديمة";
+        wstring lerr, lmsg;
+        biz::RecordLeave(db, lv, lerr, lmsg);
+        db.CountRows("Employees", empsBefore, err);
+        db.CountRows("Attendance", attBefore, err);
+        db.CountRows("Leaves", leavesBefore, err);
+        db.Close();
+    }
+    Db db2;
+    wstring err2, notice2;
+    if (!db2.Open(path, err2, notice2)) { Check(false, L"23) إعادة فتح القاعدة", err2); return; }
+    int empsAfter = 0, attAfter = 0, leavesAfter = 0;
+    db2.CountRows("Employees", empsAfter, err2);
+    db2.CountRows("Attendance", attAfter, err2);
+    db2.CountRows("Leaves", leavesAfter, err2);
+    vector<Employee> emps;
+    db2.LoadEmployees(2026, emps, err2);
+    bool nameOk = !emps.empty() && emps[0].name == L"عامل محفوظ";
+    vector<LeaveRec> leaves;
+    db2.LoadLeaves(2026, leaves, err2);
+    bool leaveOk = !leaves.empty() && leaves[0].from == L"2026-12-21" && leaves[0].note == L"إجازة قديمة";
+    AttRow row;
+    bool found = false;
+    if (!emps.empty()) db2.GetAttendanceRow(emps[0].id, L"2026-12-20", row, found, err2);
+    bool attOk = found && row.status == kAttPresent && row.note == L"سجل قديم";
+    wstring bdir = JoinPath(dir, L"backups");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((bdir + L"\\*.db").c_str(), &fd);
+    bool backup = h != INVALID_HANDLE_VALUE;
+    if (h != INVALID_HANDLE_VALUE) FindClose(h);
+    db2.Close();
+    bool counts = (empsBefore == empsAfter) && (attBefore == attAfter) &&
+                  (leavesBefore == leavesAfter) && empsBefore > 0;
+    Check(counts && nameOk && leaveOk && attOk && backup,
+          L"23) قاعدة موجودة فيها بيانات: إعادة فتحها بالنسخة الجديدة تحفظ كل الصفوف وتاخد نسخة احتياطية أولًا",
+          Fmt(L"emps %d/%d att %d/%d leaves %d/%d name=%d leave=%d att=%d backup=%d", empsBefore,
+              empsAfter, attBefore, attAfter, leavesBefore, leavesAfter, (int)nameOk, (int)leaveOk,
+              (int)attOk, (int)backup));
+}
+
+// 24) a permission never overwrites a manual status on the same day
+static void T24_ManualStatusBeatsPermission() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"24) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    wstring er;
+    f.db.InsertAttendance(NewId(), e.id, L"2026-12-22", kAttMission, L"", L"مأمورية خارجية", false, er);
+    PermRec p;
+    p.empId = e.id;
+    p.empName = e.name;
+    p.date = L"2026-12-22";
+    bool ok = biz::RecordPermission(f.db, p, f.err, f.msg);
+    AttRow row;
+    bool found = false;
+    f.db.GetAttendanceRow(e.id, L"2026-12-22", row, found, f.err);
+    Check(ok && found && row.status == kAttMission,
+          L"24) تسجيل إذن في يوم عليه حالة يدوية «مأمورية» مايكتبش فوقها",
+          Fmt(L"ok=%d status=%ls", (int)ok, row.status.c_str()));
+}
+
 int main() {
     SetConsoleOutputCP(CP_UTF8);
     printf("Attendance native - leave / balance / permission rule tests\n");
@@ -450,6 +617,12 @@ int main() {
     T16_PermissionWritesAttendance();
     T17_ManualStatusSurvives();
     T18_CancelPermissionClearsAttendance();
+    T19_OverlapRejected();
+    T20_AdjacentAccepted();
+    T21_CancelledDoesNotBlock();
+    T22_OldOverlapsUntouched();
+    T23_ReopenKeepsData();
+    T24_ManualStatusBeatsPermission();
     printf("===========================================================\n");
     printf("passed: %d   failed: %d   total: %d\n", g_pass, g_fail, g_num);
     printf("%s\n", g_fail == 0 ? "ALL TESTS PASSED" : "TESTS FAILED");
