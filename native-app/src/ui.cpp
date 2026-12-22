@@ -366,6 +366,10 @@ void DrawContent(Graphics& g) {
     default: break;
     }
     g.Restore(st);
+    for (size_t i = 0; i < a.buttons.size(); i++) {
+        if (a.buttons[i].kind == 4) continue;
+        DrawButton(g, a.buttons[i], a.buttons[i].id == a.hotButton);
+    }
 }
 
 void Paint(HWND hwnd) {
