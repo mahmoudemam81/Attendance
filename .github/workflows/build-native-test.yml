@@ -1,0 +1,117 @@
+name: Build native Win32 test exe
+
+on:
+  push:
+    branches:
+      - winforms-test
+    paths:
+      - 'native-test/**'
+      - '.github/workflows/build-native-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build NativeTest.exe with MSVC (x86, static CRT, no .NET)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw "vswhere not found at $vswhere" }
+          $vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) | Select-Object -First 1
+          Write-Host ("VS: " + $vs)
+          if ([string]::IsNullOrWhiteSpace($vs)) { throw 'No Visual Studio with C++ tools found on this runner.' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars32.bat'
+          if (-not (Test-Path $vcvars)) { throw "vcvars32.bat not found at $vcvars" }
+          $lines = @(
+            ('call "' + $vcvars + '"'),
+            'cl /nologo /W3 /O1 /MT /GS- /DUNICODE /D_UNICODE /wd4996 native-test\NativeTest.c /link /SUBSYSTEM:WINDOWS,6.00 /MACHINE:X86 /OUT:dist\NativeTest.exe user32.lib'
+          )
+          Set-Content -Path build-native.bat -Value $lines -Encoding ascii
+          Get-Content build-native.bat | ForEach-Object { Write-Host ("bat: " + $_) }
+          cmd /c build-native.bat
+          Write-Host ("cl exit code: " + $LASTEXITCODE)
+          if (-not (Test-Path 'dist\NativeTest.exe')) { throw 'dist\NativeTest.exe was not produced' }
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Verify PE32, x86, no .NET header, only system DLL imports
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = 'dist\NativeTest.exe'
+          $b = [IO.File]::ReadAllBytes($path)
+          Write-Host ("Size: " + $b.Length + " bytes")
+          if ([Text.Encoding]::ASCII.GetString($b[0..1]) -ne 'MZ') { throw 'Not a PE file (no MZ)' }
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          if ([Text.Encoding]::ASCII.GetString($b[$pe..($pe+3)]) -ne "PE`0`0") { throw 'Not a PE file (no PE signature)' }
+          $machine = [BitConverter]::ToUInt16($b, $pe + 4)
+          $optBase = $pe + 24
+          $magic   = [BitConverter]::ToUInt16($b, $optBase)
+          $subMaj  = [BitConverter]::ToUInt16($b, $optBase + 48)
+          $subMin  = [BitConverter]::ToUInt16($b, $optBase + 50)
+          $subsys  = [BitConverter]::ToUInt16($b, $optBase + 68)
+          if ($magic -eq 0x10B) { $dd = $optBase + 96 } else { $dd = $optBase + 112 }
+          $clrRva  = [BitConverter]::ToInt32($b, $dd + 14 * 8)
+          Write-Host ("Machine: 0x{0:X4}" -f $machine)
+          Write-Host ("Optional magic: 0x{0:X4} (0x010B = PE32)" -f $magic)
+          Write-Host ("Subsystem: {0} (2 = GUI)   Subsystem version: {1}.{2}" -f $subsys, $subMaj, $subMin)
+          Write-Host ("CLR runtime header RVA: 0x{0:X} (0 = no .NET)" -f $clrRva)
+          if ($machine -ne 0x014C) { throw ("Expected x86 (0x014C), got 0x{0:X4}" -f $machine) }
+          if ($magic -ne 0x010B) { throw 'Expected PE32 (0x010B)' }
+          if ($subsys -ne 2) { throw 'Expected GUI subsystem (2)' }
+          if ($clrRva -ne 0) { throw 'The exe carries a .NET CLR header; it is not a native exe.' }
+          if ($subMaj -gt 6) { throw ("Subsystem version {0}.{1} is newer than Windows 7 (6.1)" -f $subMaj, $subMin) }
+
+          $dumpbin = $null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) | Select-Object -First 1
+          $dumpbin = Join-Path $vs 'VC\Tools\MSVC'
+          $dumpbin = (Get-ChildItem $dumpbin -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\bin\Hostx64\x64\dumpbin.exe'
+          Write-Host "== dumpbin /headers =="
+          & $dumpbin /headers $path | Select-String -Pattern 'machine|subsystem|DLL characteristics|size of image' | ForEach-Object { Write-Host $_ }
+          Write-Host "== dumpbin /dependents =="
+          $deps = & $dumpbin /dependents $path
+          $deps | ForEach-Object { Write-Host $_ }
+          $dlls = @()
+          foreach ($line in $deps) {
+            if ($line -match '^\s+([A-Za-z0-9_.\-]+\.dll)\s*$') { $dlls += $Matches[1].ToUpper() }
+          }
+          Write-Host ("Imported DLLs: " + ($dlls -join ', '))
+          $allowed = @('KERNEL32.DLL','USER32.DLL')
+          $bad = @($dlls | Where-Object { $allowed -notcontains $_ })
+          if ($bad.Count -gt 0) { throw ("Unexpected DLL dependencies: " + ($bad -join ', ')) }
+          Get-FileHash $path -Algorithm SHA256 | ForEach-Object { Write-Host ("SHA256: " + $_.Hash) }
+
+      - name: Commit the native exe to dist/ on this branch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f dist/NativeTest.exe
+          $staged = (git status --porcelain -- dist) -join "`n"
+          Write-Host ("staged: " + $staged)
+          if ([string]::IsNullOrWhiteSpace($staged)) {
+            Write-Host 'dist/NativeTest.exe already up to date; nothing to commit.'
+          }
+          else {
+            git commit -m "build: NativeTest.exe (native Win32 x86, static CRT) [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw 'git commit failed' }
+            git push origin "HEAD:${{ github.ref_name }}"
+            if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
+          }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeTest-x86
+          path: dist/NativeTest.exe
+          if-no-files-found: error
