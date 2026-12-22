@@ -10,7 +10,7 @@ Rect g_content;
 Rect g_homeCards[4];
 Rect g_homeTable;
 Rect g_empSearch, g_empFilter, g_empTable;
-Rect g_attDate, g_attSearch, g_attTable;
+Rect g_attDate, g_attDay, g_attSearch, g_attTable;
 Rect g_leaveBalTable, g_leaveLogTable;
 Rect g_permMonth, g_permSumTable, g_permLogTable;
 Rect g_repKind, g_repFrom, g_repTo, g_repEmp, g_repTable;
@@ -171,8 +171,10 @@ void LayoutScreen(int screen) {
         int bh = S(36);
         AddButton(ID_ATT_PREV, Rect(c.right() - S(34), y, S(34), bh), L"›", 1);
         AddField(ID_ATT_DATE, Rect(c.right() - S(34) - gap - S(130), y, S(130), bh), a.attDate);
-        AddButton(ID_ATT_NEXT, Rect(c.right() - S(34) - gap - S(130) - gap - S(34), y, S(34), bh), L"‹", 1);
-        int afterDate = c.right() - S(34) - gap - S(130) - gap - S(34);
+        // the weekday of the selected date, drawn right next to the editable date field
+        g_attDay = Rect(c.right() - S(34) - gap - S(130) - gap - S(120), y, S(120), bh);
+        AddButton(ID_ATT_NEXT, Rect(g_attDay.x - gap - S(34), y, S(34), bh), L"‹", 1);
+        int afterDate = g_attDay.x - gap - S(34);
         AddButton(ID_ATT_TODAY, Rect(afterDate - gap - S(90), y, S(90), bh), L"اليوم", 3);
         int x2 = afterDate - gap - S(90) - gap * 2;
         AddButton(ID_ATT_SAVE, Rect(x2 - S(150), y, S(150), bh), L"حفظ تسجيلات اليوم", 0);
@@ -384,8 +386,8 @@ void DrawAttendance(Graphics& g) {
     StrokeRound(g, g_attDate, S(8), kFieldBorder, 1.0f);
     FillRound(g, g_attSearch, S(8), kCard);
     StrokeRound(g, g_attSearch, S(8), kFieldBorder, 1.0f);
-    DrawStr(g, ArabicLongDate(a.attDate), Rect(g_attDate.x - S(260), g_attDate.y, S(250), g_attDate.h),
-            a.fSmall, kMuted, AL_LEFT);
+    // date field + weekday, so the bar always reads «2026-12-22 (الثلاثاء)»
+    DrawStr(g, L"(" + ArabicDayName(a.attDate) + L")", g_attDay, a.fBody, kText, AL_CENTER);
 
     a.table.rowCount = (int)g_attView.size();
     a.table.Clamp();
