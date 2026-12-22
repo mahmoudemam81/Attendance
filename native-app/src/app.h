@@ -45,6 +45,9 @@ wstring MonthOfIso(const wstring& iso);
 wstring ArabicLongDate(const wstring& iso);
 wstring ArabicMonthName(int month);
 wstring HumanDate(const wstring& iso);
+wstring ArabicDayName(const wstring& iso);      // الثلاثاء
+wstring DateWithDay(const wstring& iso);        // 2026-12-22 (الثلاثاء)
+wstring TimestampWithDay(const wstring& ts);    // 2026-12-22 (الثلاثاء) 14:05:00
 
 // ---------- misc ----------
 wstring ExeFolder();
