@@ -229,11 +229,11 @@ void LayoutScreen(int screen) {
         g_permSumTable = Rect(c.x, top, c.w, sumH);
         g_permLogTable = Rect(c.x, top + sumH + gap, c.w, avail - sumH - gap);
         vector<Column> cols;
-        cols.push_back(Column(L"العامل", 260, AL_RIGHT));
-        cols.push_back(Column(L"رقم العامل", 100, AL_CENTER));
-        cols.push_back(Column(L"المستخدم", 110, AL_CENTER));
-        cols.push_back(Column(L"المتبقي من 3", 120, AL_CENTER));
-        cols.push_back(Column(L"تواريخ الأذونات", 400, AL_RIGHT));
+        cols.push_back(Column(L"العامل", 230, AL_RIGHT));
+        cols.push_back(Column(L"رقم العامل", 85, AL_CENTER));
+        cols.push_back(Column(L"المستخدم", 95, AL_CENTER));
+        cols.push_back(Column(L"المتبقي من 3", 105, AL_CENTER));
+        cols.push_back(Column(L"تواريخ الأذونات", 520, AL_RIGHT));
         a.table.Set(g_permSumTable, cols, S(38), S(34));
         break;
     }
@@ -517,7 +517,7 @@ void DrawPermissions(Graphics& g) {
             wstring dates;
             for (size_t k = 0; k < r.dates.size(); k++) {
                 if (k) dates += L" · ";
-                dates += r.dates[k];
+                dates += DateWithDay(r.dates[k]);
             }
             DrawStr(g, dates, Rect(c4.x + S(10), c4.y, c4.w - S(20), c4.h), a.fSmall, kMuted, AL_RIGHT);
         }
