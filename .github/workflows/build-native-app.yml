@@ -128,6 +128,45 @@ jobs:
             if ($shots.Count -lt 7) { throw ("theme " + $t + " did not produce all seven screen renders") }
           }
 
+      - name: Persistence check (opening an existing database keeps its rows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $db = 'dist\native\data\attendance.db'
+          if (-not (Test-Path $db)) { throw 'the smoke test did not create a database' }
+          $script = @'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+for t in ('Employees', 'Attendance', 'Leaves', 'Permissions', 'AuditLog'):
+    print(t, c.execute('select count(*) from ' + t).fetchone()[0])
+'@
+          Set-Content -Path count.py -Value $script -Encoding utf8
+          $before = python count.py $db
+          Write-Host 'before reopening:'
+          $before | ForEach-Object { Write-Host $_ }
+          New-Item -ItemType Directory -Force -Path dist\native\screens\reopen | Out-Null
+          $p = Start-Process -FilePath 'dist\native\Attendance.exe' -ArgumentList '--screenshots','dist\native\screens\reopen' -PassThru -Wait
+          Write-Host ('reopen exit ' + $p.ExitCode)
+          $after = python count.py $db
+          Write-Host 'after reopening:'
+          $after | ForEach-Object { Write-Host $_ }
+          if (($before -join "`n") -ne ($after -join "`n")) { throw 'row counts changed after reopening an existing database' }
+          $backups = @(Get-ChildItem 'dist\native\data\backups' -Filter *.db -ErrorAction SilentlyContinue)
+          Write-Host ('automatic first-run backups: ' + $backups.Count)
+          if ($backups.Count -ne 1) { throw ('expected exactly one automatic backup, found ' + $backups.Count) }
+          $log = @()
+          $log += 'Attendance native - database persistence check'
+          $log += ('db file: ' + (Resolve-Path $db).Path)
+          $log += ('db size: ' + (Get-Item $db).Length + ' bytes')
+          $log += 'row counts before reopening the app:'
+          $before | ForEach-Object { $log += ('  ' + $_) }
+          $log += 'row counts after reopening the app:'
+          $after | ForEach-Object { $log += ('  ' + $_) }
+          $log += ('automatic first-run backups: ' + $backups.Count)
+          $backups | ForEach-Object { $log += ('  ' + $_.Name) }
+          $log | Set-Content -Path 'dist\native\screens\db-persistence.txt' -Encoding utf8
+          Get-Content 'dist\native\screens\db-persistence.txt'
+
       - name: Commit exe + screenshots to dist/native on this branch
         shell: pwsh
         run: |
