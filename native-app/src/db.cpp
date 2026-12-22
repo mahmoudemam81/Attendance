@@ -57,7 +57,7 @@ const char* kSchema =
     "CREATE TABLE IF NOT EXISTS Attendance ("
     "  Id TEXT PRIMARY KEY, EmpId TEXT NOT NULL REFERENCES Employees(Id), AttDate TEXT NOT NULL,"
     "  Status TEXT NOT NULL, LeaveType TEXT, Note TEXT, IsAutoWeeklyRest INTEGER NOT NULL DEFAULT 0,"
-    "  CreatedAt TEXT, UpdatedAt TEXT);"
+    "  SourceLeaveId TEXT, SourcePermissionId TEXT, CreatedAt TEXT, UpdatedAt TEXT);"
     "CREATE UNIQUE INDEX IF NOT EXISTS UX_Attendance_Emp_Date ON Attendance(EmpId, AttDate);"
     "CREATE INDEX IF NOT EXISTS IX_Attendance_Date ON Attendance(AttDate);"
     "CREATE TABLE IF NOT EXISTS Leaves ("
@@ -165,6 +165,8 @@ bool Db::EnsureSchemaExtras(wstring& err) {
         { "Attendance", "LeaveType", "TEXT" },
         { "Attendance", "Note", "TEXT" },
         { "Attendance", "IsAutoWeeklyRest", "INTEGER NOT NULL DEFAULT 0" },
+        { "Attendance", "SourceLeaveId", "TEXT" },
+        { "Attendance", "SourcePermissionId", "TEXT" },
         { "Attendance", "CreatedAt", "TEXT" },
         { "Attendance", "UpdatedAt", "TEXT" },
         { "Leaves", "Note", "TEXT" },
