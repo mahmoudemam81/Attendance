@@ -466,6 +466,37 @@ bool Db::UpdateAttendance(const wstring& id, const wstring& status, const wstrin
     return true;
 }
 
+// The forward links stored on the attendance row itself: the leave / permission the
+// day belongs to. These are the primary links; the reverse column on the leave row
+// (Leaves.SourceAttendanceId) is only a fallback for older rows.
+bool Db::GetAttendanceLinks(const wstring& attId, wstring& leaveId, wstring& permId, wstring& err) {
+    leaveId.clear();
+    permId.clear();
+    if (attId.empty()) return true;
+    Stmt s(db_, "SELECT COALESCE(SourceLeaveId,''), COALESCE(SourcePermissionId,'')"
+                " FROM Attendance WHERE Id=?1");
+    if (!s.ok()) { err = LastError(); return false; }
+    s.Text(1, attId);
+    if (!s.Row()) return true;
+    leaveId = s.T(0);
+    permId = s.T(1);
+    return true;
+}
+
+// Keep the forward link in step with the leave / permission row behind the day.
+// An empty id clears the link.
+bool Db::SetAttendanceSource(const wstring& attId, bool isLeave, const wstring& linkedId, wstring& err) {
+    if (attId.empty()) return true;
+    Stmt s(db_, isLeave ? "UPDATE Attendance SET SourceLeaveId=?2, UpdatedAt=?3 WHERE Id=?1"
+                        : "UPDATE Attendance SET SourcePermissionId=?2, UpdatedAt=?3 WHERE Id=?1");
+    if (!s.ok()) { err = LastError(); return false; }
+    s.Text(1, attId);
+    s.NullableText(2, linkedId);
+    s.Text(3, NowStamp());
+    if (!s.Done()) { err = LastError(); return false; }
+    return true;
+}
+
 bool Db::AttendanceSummary(const wstring& date, int& present, int& absent, int& onLeave, wstring& err) {
     present = absent = onLeave = 0;
     Stmt s(db_, "SELECT Status, COUNT(*) FROM Attendance WHERE AttDate=?1 GROUP BY Status");
