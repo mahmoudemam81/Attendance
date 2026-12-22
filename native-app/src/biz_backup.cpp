@@ -299,6 +299,23 @@ bool biz::RestoreBackup(Db& db, const wstring& path, wstring& err, wstring& msg)
         return false;
     }
 
+    // Safety copy of the current database before the restore replaces it.
+    {
+        wstring dbPath = db.Path();
+        if (!dbPath.empty()) {
+            size_t pos = dbPath.find_last_of(L"\\/");
+            wstring folder = pos == wstring::npos ? wstring() : dbPath.substr(0, pos);
+            wstring bdir = JoinPath(folder, L"backups");
+            if (EnsureFolder(bdir)) {
+                SYSTEMTIME st;
+                GetLocalTime(&st);
+                wstring target = JoinPath(bdir, Fmt(L"pre-restore-%04d%02d%02d-%02d%02d%02d.db",
+                                                    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond));
+                CopyFileW(dbPath.c_str(), target.c_str(), TRUE);
+            }
+        }
+    }
+
     if (!db.Begin(err)) return false;
     const char* wipe[] = { "DELETE FROM Attendance;", "DELETE FROM Leaves;", "DELETE FROM Permissions;",
                            "DELETE FROM EmployeeAnnualBalances;", "DELETE FROM Employees;",
