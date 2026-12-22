@@ -672,10 +672,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE: {
         a.hwnd = hwnd;
-        HICON big = (HICON)LoadImageW(a.inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(32), S(32), LR_DEFAULTCOLOR);
-        HICON small = (HICON)LoadImageW(a.inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(16), S(16), LR_DEFAULTCOLOR);
-        if (big) SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
-        if (small) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small);
+        HICON icoBig = (HICON)LoadImageW(a.inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(32), S(32), LR_DEFAULTCOLOR);
+        HICON icoSmall = (HICON)LoadImageW(a.inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(16), S(16), LR_DEFAULTCOLOR);
+        if (icoBig) SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)icoBig);
+        if (icoSmall) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)icoSmall);
         Navigate(SC_HOME);
         return 0;
     }
