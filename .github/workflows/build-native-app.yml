@@ -90,18 +90,20 @@ jobs:
           if (@($dlls | Where-Object { $_ -like 'MSVC*' -or $_ -like 'VCRUNTIME*' -or $_ -like 'UCRTBASE*' -or $_ -like 'API-MS-WIN*' }).Count -gt 0) { throw 'Runtime DLL dependency found; /MT static linking is broken.' }
           Get-FileHash $path -Algorithm SHA256 | ForEach-Object { Write-Host ("SHA256: " + $_.Hash) }
 
-      - name: Smoke test + screenshots (offscreen GDI+ render of every screen)
+      - name: Smoke test + screenshots (3 themes)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path dist\native\screens | Out-Null
-          $p = Start-Process -FilePath 'dist\native\Attendance.exe' -ArgumentList '--screenshots','dist\native\screens' -PassThru -Wait
-          Write-Host ("exit code: " + $p.ExitCode)
-          $shots = Get-ChildItem 'dist\native\screens' -Filter *.png -ErrorAction SilentlyContinue
-          Write-Host ("screenshots: " + $shots.Count)
-          $shots | ForEach-Object { Write-Host ($_.Name + " " + $_.Length) }
-          if ($shots.Count -lt 7) { throw 'The smoke test did not produce all seven screen renders.' }
-          Get-ChildItem 'dist\native\data' -ErrorAction SilentlyContinue | Format-Table Name, Length
+          foreach ($t in @('dark','high-contrast','slate')) {
+            $dir = "dist\native\screens\$t"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $p = Start-Process -FilePath 'dist\native\Attendance.exe' -ArgumentList '--theme',$t,'--screenshots',$dir -PassThru -Wait
+            Write-Host ("theme " + $t + " exit " + $p.ExitCode)
+            $shots = Get-ChildItem $dir -Filter *.png -ErrorAction SilentlyContinue
+            Write-Host ("  shots: " + $shots.Count)
+            $shots | ForEach-Object { Write-Host ("  " + $_.Name + " " + $_.Length) }
+            if ($shots.Count -lt 7) { throw ("theme " + $t + " did not produce all seven screen renders") }
+          }
 
       - name: Commit exe + screenshots to dist/native on this branch
         shell: pwsh
