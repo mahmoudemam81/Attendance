@@ -1,0 +1,127 @@
+name: Build Attendance (native Win32 x86)
+
+on:
+  push:
+    branches: [native-app]
+    paths:
+      - 'native-app/**'
+      - '.github/workflows/build-native-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Attendance.exe with MSVC (x86, static CRT, no runtime)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist\native | Out-Null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw "vswhere not found at $vswhere" }
+          $vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) | Select-Object -First 1
+          Write-Host ("VS: " + $vs)
+          if ([string]::IsNullOrWhiteSpace($vs)) { throw 'No Visual Studio with C++ tools found on this runner.' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars32.bat'
+          if (-not (Test-Path $vcvars)) { throw "vcvars32.bat not found at $vcvars" }
+          New-Item -ItemType Directory -Force -Path build\native | Out-Null
+          $common = '/nologo /W3 /O2 /MT /GS- /EHsc /std:c++17 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /wd4996 /Fobuild\native\\'
+          $lines = @(
+            ('call "' + $vcvars + '"'),
+            ('cl ' + $common + ' /TC /DSQLITE_THREADSAFE=0 /DSQLITE_OMIT_LOAD_EXTENSION /DSQLITE_DEFAULT_MEMSTATUS=0 /DSQLITE_OMIT_DEPRECATED /c native-app\sqlite\sqlite3.c'),
+            ('cl ' + $common + ' /Isrc /Inative-app\sqlite /Inative-app\src /c native-app\src\app.cpp native-app\src\models.cpp native-app\src\db.cpp native-app\src\biz_rules.cpp native-app\src\biz_reports.cpp native-app\src\biz_backup.cpp native-app\src\ui.cpp native-app\src\screens.cpp native-app\src\dialogs.cpp native-app\src\commands.cpp native-app\src\main.cpp'),
+            'cl /nologo /MT /EHsc build\native\*.obj /link /SUBSYSTEM:WINDOWS,6.01 /MACHINE:X86 /MANIFEST:EMBED /MANIFESTINPUT:native-app\app.manifest /OUT:dist\native\Attendance.exe user32.lib gdi32.lib gdiplus.lib shell32.lib comdlg32.lib ole32.lib advapi32.lib'
+          )
+          Set-Content -Path build-native.bat -Value $lines -Encoding ascii
+          Get-Content build-native.bat | ForEach-Object { Write-Host ("bat: " + $_) }
+          cmd /c build-native.bat
+          if (-not (Test-Path 'dist\native\Attendance.exe')) { throw 'dist\native\Attendance.exe was not produced' }
+          Get-ChildItem dist\native | Format-Table Name, Length
+
+      - name: Verify PE32 x86, GUI subsystem, no CLR header, system DLLs only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = 'dist\native\Attendance.exe'
+          $b = [IO.File]::ReadAllBytes($path)
+          Write-Host ("Size: " + $b.Length + " bytes")
+          if ([Text.Encoding]::ASCII.GetString($b[0..1]) -ne 'MZ') { throw 'Not a PE file (no MZ)' }
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          if ([Text.Encoding]::ASCII.GetString($b[$pe..($pe+3)]) -ne "PE`0`0") { throw 'Not a PE file (no PE signature)' }
+          $machine = [BitConverter]::ToUInt16($b, $pe + 4)
+          $optBase = $pe + 24
+          $magic   = [BitConverter]::ToUInt16($b, $optBase)
+          $subMaj  = [BitConverter]::ToUInt16($b, $optBase + 48)
+          $subMin  = [BitConverter]::ToUInt16($b, $optBase + 50)
+          $subsys  = [BitConverter]::ToUInt16($b, $optBase + 68)
+          if ($magic -eq 0x10B) { $dd = $optBase + 96 } else { $dd = $optBase + 112 }
+          $clrRva  = [BitConverter]::ToInt32($b, $dd + 14 * 8)
+          Write-Host ("Machine: 0x{0:X4}" -f $machine)
+          Write-Host ("Optional magic: 0x{0:X4} (0x010B = PE32)" -f $magic)
+          Write-Host ("Subsystem: {0}   Subsystem version: {1}.{2}" -f $subsys, $subMaj, $subMin)
+          Write-Host ("CLR runtime header RVA: 0x{0:X}" -f $clrRva)
+          if ($machine -ne 0x014C) { throw ("Expected x86 (0x014C), got 0x{0:X4}" -f $machine) }
+          if ($magic -ne 0x010B) { throw 'Expected PE32 (0x010B)' }
+          if ($subsys -ne 2) { throw 'Expected GUI subsystem (2)' }
+          if ($clrRva -ne 0) { throw 'The exe carries a .NET CLR header; it is not native.' }
+          if ($subMaj -gt 6) { throw ("Subsystem version {0}.{1} is newer than Windows 7 (6.1)" -f $subMaj, $subMin) }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) | Select-Object -First 1
+          $dumpbin = (Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\bin\Hostx64\x64\dumpbin.exe'
+          Write-Host "== dumpbin /dependents =="
+          $deps = & $dumpbin /dependents $path
+          $deps | ForEach-Object { Write-Host $_ }
+          $dlls = @()
+          foreach ($line in $deps) { if ($line -match '^\s+([A-Za-z0-9_.\-]+\.dll)\s*$') { $dlls += $Matches[1].ToUpper() } }
+          Write-Host ("Imported DLLs: " + ($dlls -join ', '))
+          $allowed = @('KERNEL32.DLL','USER32.DLL','GDI32.DLL','GDIPLUS.DLL','SHELL32.DLL','COMDLG32.DLL','OLE32.DLL','ADVAPI32.DLL')
+          $bad = @($dlls | Where-Object { $allowed -notcontains $_ })
+          if ($bad.Count -gt 0) { throw ("Unexpected DLL dependencies: " + ($bad -join ', ')) }
+          if (@($dlls | Where-Object { $_ -like 'MSVC*' -or $_ -like 'VCRUNTIME*' -or $_ -like 'UCRTBASE*' -or $_ -like 'API-MS-WIN*' }).Count -gt 0) { throw 'Runtime DLL dependency found; /MT static linking is broken.' }
+          Get-FileHash $path -Algorithm SHA256 | ForEach-Object { Write-Host ("SHA256: " + $_.Hash) }
+
+      - name: Smoke test + screenshots (offscreen GDI+ render of every screen)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist\native\screens | Out-Null
+          $p = Start-Process -FilePath 'dist\native\Attendance.exe' -ArgumentList '--screenshots','dist\native\screens' -PassThru -Wait
+          Write-Host ("exit code: " + $p.ExitCode)
+          $shots = Get-ChildItem 'dist\native\screens' -Filter *.png -ErrorAction SilentlyContinue
+          Write-Host ("screenshots: " + $shots.Count)
+          $shots | ForEach-Object { Write-Host ($_.Name + " " + $_.Length) }
+          if ($shots.Count -lt 7) { throw 'The smoke test did not produce all seven screen renders.' }
+          Get-ChildItem 'dist\native\data' -ErrorAction SilentlyContinue | Format-Table Name, Length
+
+      - name: Commit exe + screenshots to dist/native on this branch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f dist/native/Attendance.exe dist/native/screens
+          $staged = (git status --porcelain -- dist/native) -join "`n"
+          Write-Host ("staged: " + $staged)
+          if ([string]::IsNullOrWhiteSpace($staged)) {
+            Write-Host 'Nothing changed; skipping commit.'
+          } else {
+            git commit -m "build: Attendance.exe (native Win32 x86, static CRT, SQLite embedded) [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw 'git commit failed' }
+            git push origin "HEAD:${{ github.ref_name }}"
+            if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
+          }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Attendance-native-x86
+          path: |
+            dist/native/Attendance.exe
+            dist/native/screens/*.png
+          if-no-files-found: error
