@@ -283,18 +283,19 @@ void LayoutScreen(int screen) {
 // ---------------- row helpers ----------------
 static void RowBg(Graphics& g, const Table& t, int row, bool sel, bool hover) {
     Rect r = t.RowRect(row);
-    if (sel) FillRect(g, r, C(0xEA, 0xF3, 0xFA));
-    else if (hover) FillRect(g, r, C(0xF7, 0xFA, 0xFC));
-    FillRect(g, Rect(r.x + S(10), r.bottom() - S(1), r.w - S(20), S(1)), C(0xEE, 0xF2, 0xF5));
+    if (sel) FillRect(g, r, kSel);
+    else if (hover) FillRect(g, r, kHover);
+    else if ((row % 2) == 1) FillRect(g, r, kAltRow);
+    FillRect(g, Rect(r.x + S(10), r.bottom() - S(1), r.w - S(20), S(1)), kRowSep);
 }
 
 static void DrawPill(Graphics& g, const Rect& box, const wstring& text, bool active) {
-    FillRound(g, box, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, box, S(8), active ? C(0x1B, 0x6F, 0xA8) : C(0xDC, 0xE4, 0xEA), 1.0f);
-    DrawStr(g, text, Rect(box.x + S(10), box.y, box.w - S(30), box.h), A().fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
+    FillRound(g, box, S(8), kCard);
+    StrokeRound(g, box, S(8), active ? kPrimary : kBorder, 1.0f);
+    DrawStr(g, text, Rect(box.x + S(10), box.y, box.w - S(30), box.h), A().fBody, kText, AL_RIGHT);
     // chevron
     int cx = box.x + S(16), cy = box.y + box.h / 2;
-    Pen pen(C(0x5B, 0x6B, 0x7A), 1.6f);
+    Pen pen(kMuted, 1.6f);
     g.DrawLine(&pen, cx - S(4), cy - S(2), cx, cy + S(3));
     g.DrawLine(&pen, cx, cy + S(3), cx + S(4), cy - S(2));
 }
@@ -309,16 +310,16 @@ void DrawHome(Graphics& g) {
     for (size_t i = 0; i < a.employees.size(); i++) if (a.employees[i].status == kSvcActive) vals[1]++;
     vals[2] = a.statPresent;
     vals[3] = a.statAbsent;
-    Color dots[4] = { C(0x1B, 0x6F, 0xA8), C(0x1E, 0x7B, 0x3C), C(0x1E, 0x7B, 0x3C), C(0xB4, 0x23, 0x18) };
+    Color dots[4] = { kPrimary, kGreen, kGreen, kRed };
     for (int i = 0; i < 4; i++) {
         Rect card = g_homeCards[i];
-        FillRound(g, card, S(10), C(0xFF, 0xFF, 0xFF));
+        FillRound(g, card, S(10), kCard);
         SolidBrush db(dots[i]);
         g.FillEllipse(&db, card.right() - S(26), card.y + S(18), S(8), S(8));
         DrawStr(g, labels[i], Rect(card.x + S(16), card.y + S(14), card.w - S(46), S(22)), a.fSmall,
-                C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+                kMuted, AL_RIGHT);
         DrawStr(g, FormatInt(vals[i]), Rect(card.x + S(16), card.y + S(40), card.w - S(32), S(36)),
-                a.fHuge, C(0x1F, 0x2A, 0x33), AL_RIGHT);
+                a.fHuge, kText, AL_RIGHT);
     }
     // table
     a.table.rowCount = (int)a.recent.size();
@@ -333,10 +334,10 @@ void DrawHome(Graphics& g) {
             RowBg(g, a.table, i, false, false);
             Rect c0 = a.table.CellRect(i, 0), c1 = a.table.CellRect(i, 1);
             Rect c2 = a.table.CellRect(i, 2), c3 = a.table.CellRect(i, 3);
-            DrawStr(g, r.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, r.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fBody, C(0x5B, 0x6B, 0x7A), AL_CENTER);
+            DrawStr(g, r.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, kText, AL_RIGHT);
+            DrawStr(g, r.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fBody, kMuted, AL_CENTER);
             DrawBadge(g, c2, r.status);
-            DrawStr(g, r.note, Rect(c3.x + S(10), c3.y, c3.w - S(20), c3.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+            DrawStr(g, r.note, Rect(c3.x + S(10), c3.y, c3.w - S(20), c3.h), a.fSmall, kMuted, AL_RIGHT);
         }
     }
 }
@@ -346,8 +347,8 @@ void DrawEmployees(Graphics& g) {
     BuildEmployeeView();
     // search box frame
     Rect sf(a.fields.empty() ? g_empSearch : g_empSearch);
-    FillRound(g, g_empSearch, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_empSearch, S(8), C(0xC3, 0xD2, 0xDD), 1.0f);
+    FillRound(g, g_empSearch, S(8), kCard);
+    StrokeRound(g, g_empSearch, S(8), kFieldBorder, 1.0f);
     vector<wstring> statuses = AllServiceStatuses();
     wstring filterText = a.empStatusFilter == 0 ? L"كل الحالات" : statuses[a.empStatusFilter - 1];
     DrawPill(g, g_empFilter, filterText, a.empStatusFilter > 0);
@@ -364,13 +365,13 @@ void DrawEmployees(Graphics& g) {
             RowBg(g, a.table, i, i == a.empSel, i == a.table.hover);
             Rect c0 = a.table.CellRect(i, 0), c1 = a.table.CellRect(i, 1), c2 = a.table.CellRect(i, 2);
             Rect c3 = a.table.CellRect(i, 3), c4 = a.table.CellRect(i, 4), c5 = a.table.CellRect(i, 5);
-            DrawStr(g, e.no, Rect(c0.x, c0.y, c0.w, c0.h), a.fBold, C(0x1B, 0x6F, 0xA8), AL_CENTER);
-            DrawStr(g, e.name, Rect(c1.x + S(10), c1.y, c1.w - S(20), c1.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, e.job, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fBody, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
-            DrawStr(g, e.grade, Rect(c3.x + S(10), c3.y, c3.w - S(20), c3.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+            DrawStr(g, e.no, Rect(c0.x, c0.y, c0.w, c0.h), a.fBold, kPrimary, AL_CENTER);
+            DrawStr(g, e.name, Rect(c1.x + S(10), c1.y, c1.w - S(20), c1.h), a.fBody, kText, AL_RIGHT);
+            DrawStr(g, e.job, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fBody, kMuted, AL_RIGHT);
+            DrawStr(g, e.grade, Rect(c3.x + S(10), c3.y, c3.w - S(20), c3.h), a.fSmall, kMuted, AL_RIGHT);
             DrawStr(g, e.status, Rect(c4.x, c4.y, c4.w, c4.h), a.fSmall,
-                    e.status == kSvcActive ? C(0x1E, 0x7B, 0x3C) : C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, FormatInt(e.annualDays), Rect(c5.x, c5.y, c5.w, c5.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_CENTER);
+                    e.status == kSvcActive ? kGreen : kMuted, AL_CENTER);
+            DrawStr(g, FormatInt(e.annualDays), Rect(c5.x, c5.y, c5.w, c5.h), a.fBody, kText, AL_CENTER);
         }
     }
 }
@@ -378,12 +379,12 @@ void DrawEmployees(Graphics& g) {
 void DrawAttendance(Graphics& g) {
     App& a = A();
     BuildAttendanceView();
-    FillRound(g, g_attDate, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_attDate, S(8), C(0xC3, 0xD2, 0xDD), 1.0f);
-    FillRound(g, g_attSearch, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_attSearch, S(8), C(0xC3, 0xD2, 0xDD), 1.0f);
+    FillRound(g, g_attDate, S(8), kCard);
+    StrokeRound(g, g_attDate, S(8), kFieldBorder, 1.0f);
+    FillRound(g, g_attSearch, S(8), kCard);
+    StrokeRound(g, g_attSearch, S(8), kFieldBorder, 1.0f);
     DrawStr(g, ArabicLongDate(a.attDate), Rect(g_attDate.x - S(260), g_attDate.y, S(250), g_attDate.h),
-            a.fSmall, C(0x5B, 0x6B, 0x7A), AL_LEFT);
+            a.fSmall, kMuted, AL_LEFT);
 
     a.table.rowCount = (int)g_attView.size();
     a.table.Clamp();
@@ -397,20 +398,20 @@ void DrawAttendance(Graphics& g) {
             RowBg(g, a.table, i, i == a.attSel, i == a.table.hover);
             Rect c0 = a.table.CellRect(i, 0), c1 = a.table.CellRect(i, 1), c2 = a.table.CellRect(i, 2);
             Rect c3 = a.table.CellRect(i, 3), c4 = a.table.CellRect(i, 4);
-            DrawStr(g, r.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, r.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fBody, C(0x5B, 0x6B, 0x7A), AL_CENTER);
+            DrawStr(g, r.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, kText, AL_RIGHT);
+            DrawStr(g, r.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fBody, kMuted, AL_CENTER);
             DrawBadge(g, c2, r.status);
             wstring lt = (r.status == kAttLeave) ? (r.leaveType.empty() ? wstring(kLeaveAnnual) : r.leaveType) : wstring();
             DrawStr(g, lt, Rect(c3.x, c3.y, c3.w, c3.h), a.fSmall,
-                    lt.empty() ? C(0xB6, 0xBD, 0xC4) : C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, r.note, Rect(c4.x + S(10), c4.y, c4.w - S(20), c4.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+                    lt.empty() ? kDisabledText : kMuted, AL_CENTER);
+            DrawStr(g, r.note, Rect(c4.x + S(10), c4.y, c4.w - S(20), c4.h), a.fSmall, kMuted, AL_RIGHT);
         }
     }
     if (IsWeekendIso(a.attDate)) {
         Rect hint(g_attTable.x + S(12), g_attTable.bottom() - S(44), g_attTable.w - S(24), S(32));
-        FillRound(g, hint, S(8), C(0xFF, 0xF3, 0xE0));
+        FillRound(g, hint, S(8), kHintBg);
         DrawStr(g, L"اليوم راحة أسبوعية (الجمعة/السبت) — استخدم زر «تطبيق الراحة الأسبوعية» لتسجيلها صريحًا.",
-                Rect(hint.x + S(12), hint.y, hint.w - S(24), hint.h), a.fSmall, C(0xB5, 0x47, 0x08), AL_RIGHT);
+                Rect(hint.x + S(12), hint.y, hint.w - S(24), hint.h), a.fSmall, kHintText, AL_RIGHT);
     }
 }
 
@@ -431,16 +432,16 @@ void DrawLeaves(Graphics& g) {
             Rect c0 = a.table.CellRect(i, 0), c1 = a.table.CellRect(i, 1), c2 = a.table.CellRect(i, 2);
             Rect c3 = a.table.CellRect(i, 3), c4 = a.table.CellRect(i, 4), c5 = a.table.CellRect(i, 5);
             Rect c6 = a.table.CellRect(i, 6), c7 = a.table.CellRect(i, 7);
-            DrawStr(g, b.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, b.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, FormatNum(b.annualEntitled, 2), Rect(c2.x, c2.y, c2.w, c2.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_CENTER);
-            DrawStr(g, FormatNum(b.annualUsed, 2), Rect(c3.x, c3.y, c3.w, c3.h), a.fBody, C(0x5B, 0x6B, 0x7A), AL_CENTER);
+            DrawStr(g, b.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, kText, AL_RIGHT);
+            DrawStr(g, b.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, FormatNum(b.annualEntitled, 2), Rect(c2.x, c2.y, c2.w, c2.h), a.fBody, kText, AL_CENTER);
+            DrawStr(g, FormatNum(b.annualUsed, 2), Rect(c3.x, c3.y, c3.w, c3.h), a.fBody, kMuted, AL_CENTER);
             DrawStr(g, FormatNum(b.AnnualRemaining(), 2), Rect(c4.x, c4.y, c4.w, c4.h), a.fBold,
-                    b.AnnualRemaining() < 0 ? C(0xB4, 0x23, 0x18) : C(0x1E, 0x7B, 0x3C), AL_CENTER);
-            DrawStr(g, FormatNum(b.casualEntitled, 2), Rect(c5.x, c5.y, c5.w, c5.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_CENTER);
-            DrawStr(g, FormatNum(b.casualUsed, 2), Rect(c6.x, c6.y, c6.w, c6.h), a.fBody, C(0x5B, 0x6B, 0x7A), AL_CENTER);
+                    b.AnnualRemaining() < 0 ? kRed : kGreen, AL_CENTER);
+            DrawStr(g, FormatNum(b.casualEntitled, 2), Rect(c5.x, c5.y, c5.w, c5.h), a.fBody, kText, AL_CENTER);
+            DrawStr(g, FormatNum(b.casualUsed, 2), Rect(c6.x, c6.y, c6.w, c6.h), a.fBody, kMuted, AL_CENTER);
             DrawStr(g, FormatNum(b.CasualRemaining(), 2), Rect(c7.x, c7.y, c7.w, c7.h), a.fBold,
-                    b.CasualRemaining() < 0 ? C(0xB4, 0x23, 0x18) : C(0x1E, 0x7B, 0x3C), AL_CENTER);
+                    b.CasualRemaining() < 0 ? kRed : kGreen, AL_CENTER);
         }
     }
 
@@ -472,15 +473,15 @@ void DrawLeaves(Graphics& g) {
             Rect c3 = log.CellRect(i, 3), c4 = log.CellRect(i, 4), c5 = log.CellRect(i, 5);
             Rect c6 = log.CellRect(i, 6), c7 = log.CellRect(i, 7);
             DrawStr(g, l.empName.empty() ? wstring(L"—") : l.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h),
-                    a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, l.type, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, l.from, Rect(c2.x, c2.y, c2.w, c2.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, l.to, Rect(c3.x, c3.y, c3.w, c3.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, FormatNum(l.days, 2), Rect(c4.x, c4.y, c4.w, c4.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_CENTER);
-            DrawStr(g, FormatInt(l.year), Rect(c5.x, c5.y, c5.w, c5.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, l.note, Rect(c6.x + S(10), c6.y, c6.w - S(20), c6.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+                    a.fBody, kText, AL_RIGHT);
+            DrawStr(g, l.type, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, l.from, Rect(c2.x, c2.y, c2.w, c2.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, l.to, Rect(c3.x, c3.y, c3.w, c3.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, FormatNum(l.days, 2), Rect(c4.x, c4.y, c4.w, c4.h), a.fBody, kText, AL_CENTER);
+            DrawStr(g, FormatInt(l.year), Rect(c5.x, c5.y, c5.w, c5.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, l.note, Rect(c6.x + S(10), c6.y, c6.w - S(20), c6.h), a.fSmall, kMuted, AL_RIGHT);
             DrawStr(g, l.cancelled ? L"ملغاة" : L"سارية", Rect(c7.x, c7.y, c7.w, c7.h), a.fSmall,
-                    l.cancelled ? C(0xB4, 0x23, 0x18) : C(0x1E, 0x7B, 0x3C), AL_CENTER);
+                    l.cancelled ? kRed : kGreen, AL_CENTER);
         }
     }
     // keep the main table pointing at the balance table for click mapping
@@ -489,11 +490,11 @@ void DrawLeaves(Graphics& g) {
 
 void DrawPermissions(Graphics& g) {
     App& a = A();
-    FillRound(g, g_permMonth, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_permMonth, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+    FillRound(g, g_permMonth, S(8), kCard);
+    StrokeRound(g, g_permMonth, S(8), kBorder, 1.0f);
     int y = _wtoi(a.permMonth.substr(0, 4).c_str());
     int m = _wtoi(a.permMonth.substr(5, 2).c_str());
-    DrawStr(g, Fmt(L"%s %d", ArabicMonthName(m).c_str(), y), g_permMonth, a.fBody, C(0x1F, 0x2A, 0x33), AL_CENTER);
+    DrawStr(g, Fmt(L"%s %d", ArabicMonthName(m).c_str(), y), g_permMonth, a.fBody, kText, AL_CENTER);
 
     a.table.rowCount = (int)a.permSummary.size();
     a.table.Clamp();
@@ -507,17 +508,17 @@ void DrawPermissions(Graphics& g) {
             RowBg(g, a.table, i, false, false);
             Rect c0 = a.table.CellRect(i, 0), c1 = a.table.CellRect(i, 1), c2 = a.table.CellRect(i, 2);
             Rect c3 = a.table.CellRect(i, 3), c4 = a.table.CellRect(i, 4);
-            DrawStr(g, r.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, r.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, FormatInt(r.used), Rect(c2.x, c2.y, c2.w, c2.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_CENTER);
+            DrawStr(g, r.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h), a.fBody, kText, AL_RIGHT);
+            DrawStr(g, r.empNo, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, FormatInt(r.used), Rect(c2.x, c2.y, c2.w, c2.h), a.fBody, kText, AL_CENTER);
             DrawStr(g, FormatInt(r.Remaining()), Rect(c3.x, c3.y, c3.w, c3.h), a.fBold,
-                    r.Remaining() <= 0 ? C(0xB4, 0x23, 0x18) : C(0x1E, 0x7B, 0x3C), AL_CENTER);
+                    r.Remaining() <= 0 ? kRed : kGreen, AL_CENTER);
             wstring dates;
             for (size_t k = 0; k < r.dates.size(); k++) {
                 if (k) dates += L" · ";
                 dates += r.dates[k];
             }
-            DrawStr(g, dates, Rect(c4.x + S(10), c4.y, c4.w - S(20), c4.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+            DrawStr(g, dates, Rect(c4.x + S(10), c4.y, c4.w - S(20), c4.h), a.fSmall, kMuted, AL_RIGHT);
         }
     }
 
@@ -542,11 +543,11 @@ void DrawPermissions(Graphics& g) {
             RowBg(g, log, i, i == a.permSel, false);
             Rect c0 = log.CellRect(i, 0), c1 = log.CellRect(i, 1), c2 = log.CellRect(i, 2), c3 = log.CellRect(i, 3);
             DrawStr(g, p.empName.empty() ? wstring(L"—") : p.empName, Rect(c0.x + S(10), c0.y, c0.w - S(20), c0.h),
-                    a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, p.date, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, p.note, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+                    a.fBody, kText, AL_RIGHT);
+            DrawStr(g, p.date, Rect(c1.x, c1.y, c1.w, c1.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, p.note, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fSmall, kMuted, AL_RIGHT);
             DrawStr(g, p.cancelled ? L"ملغى" : L"ساري", Rect(c3.x, c3.y, c3.w, c3.h), a.fSmall,
-                    p.cancelled ? C(0xB4, 0x23, 0x18) : C(0x1E, 0x7B, 0x3C), AL_CENTER);
+                    p.cancelled ? kRed : kGreen, AL_CENTER);
         }
     }
 }
@@ -555,17 +556,17 @@ void DrawReports(Graphics& g) {
     App& a = A();
     static const wchar_t* kinds[5] = { L"كشف الحضور الجماعي", L"تقرير الغياب", L"تقرير الإجازات",
                                        L"تقرير الأذونات", L"بيان عامل" };
-    FillRound(g, g_repKind, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_repKind, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+    FillRound(g, g_repKind, S(8), kCard);
+    StrokeRound(g, g_repKind, S(8), kBorder, 1.0f);
     DrawPill(g, g_repKind, kinds[a.repKind < 0 || a.repKind > 4 ? 0 : a.repKind], true);
-    FillRound(g, g_repFrom, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_repFrom, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
-    FillRound(g, g_repTo, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_repTo, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+    FillRound(g, g_repFrom, S(8), kCard);
+    StrokeRound(g, g_repFrom, S(8), kBorder, 1.0f);
+    FillRound(g, g_repTo, S(8), kCard);
+    StrokeRound(g, g_repTo, S(8), kBorder, 1.0f);
     DrawStr(g, L"من", Rect(g_repFrom.x - S(30), g_repFrom.y, S(28), g_repFrom.h), a.fSmall,
-            C(0x5B, 0x6B, 0x7A), AL_LEFT);
+            kMuted, AL_LEFT);
     DrawStr(g, L"إلى", Rect(g_repTo.x - S(34), g_repTo.y, S(32), g_repTo.h), a.fSmall,
-            C(0x5B, 0x6B, 0x7A), AL_LEFT);
+            kMuted, AL_LEFT);
     wstring empName = L"كل العاملين";
     if (!a.repEmpId.empty()) {
         for (size_t i = 0; i < a.employees.size(); i++) {
@@ -588,13 +589,13 @@ void DrawReports(Graphics& g) {
                 Rect cell = a.table.CellRect(i, c);
                 wstring v = c < (int)a.report.rows[i].cells.size() ? a.report.rows[i].cells[c] : wstring();
                 DrawStr(g, v, Rect(cell.x + S(8), cell.y, cell.w - S(16), cell.h), a.fBody,
-                        C(0x1F, 0x2A, 0x33), a.table.cols[c].align);
+                        kText, a.table.cols[c].align);
             }
         }
     }
     if (!a.report.footer.empty()) {
         DrawStr(g, a.report.footer, Rect(a.table.area.x, a.table.area.y - S(26), a.table.area.w - S(16), S(20)),
-                a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+                a.fSmall, kMuted, AL_RIGHT);
     }
 }
 
@@ -604,11 +605,11 @@ void DrawBackup(Graphics& g) {
     int vals[4] = { a.countEmployees, a.countAttendance, a.countLeaves, a.countPerms };
     for (int i = 0; i < 4; i++) {
         Rect card = g_bkCards[i];
-        FillRound(g, card, S(10), C(0xFF, 0xFF, 0xFF));
+        FillRound(g, card, S(10), kCard);
         DrawStr(g, labels[i], Rect(card.x + S(16), card.y + S(12), card.w - S(32), S(20)), a.fSmall,
-                C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+                kMuted, AL_RIGHT);
         DrawStr(g, FormatInt(vals[i]), Rect(card.x + S(16), card.y + S(34), card.w - S(32), S(32)),
-                a.fNum, C(0x1F, 0x2A, 0x33), AL_RIGHT);
+                a.fNum, kText, AL_RIGHT);
     }
     a.table.rowCount = (int)a.audit.size();
     a.table.Clamp();
@@ -621,9 +622,9 @@ void DrawBackup(Graphics& g) {
             AuditEntry& e = a.audit[i];
             RowBg(g, a.table, i, false, false);
             Rect c0 = a.table.CellRect(i, 0), c1 = a.table.CellRect(i, 1), c2 = a.table.CellRect(i, 2);
-            DrawStr(g, e.at, Rect(c0.x, c0.y, c0.w, c0.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_CENTER);
-            DrawStr(g, e.action, Rect(c1.x + S(10), c1.y, c1.w - S(20), c1.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
-            DrawStr(g, e.detail, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+            DrawStr(g, e.at, Rect(c0.x, c0.y, c0.w, c0.h), a.fSmall, kMuted, AL_CENTER);
+            DrawStr(g, e.action, Rect(c1.x + S(10), c1.y, c1.w - S(20), c1.h), a.fBody, kText, AL_RIGHT);
+            DrawStr(g, e.detail, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fSmall, kMuted, AL_RIGHT);
         }
     }
 }
