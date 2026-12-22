@@ -4,17 +4,40 @@ using namespace Gdiplus;
 
 namespace ui {
 
-// ---------------- palette ----------------
-static Color kBg(0xF3, 0xF6, 0xF8);
-static Color kCard(0xFF, 0xFF, 0xFF);
-static Color kText(0x1F, 0x2A, 0x33);
-static Color kMuted(0x5B, 0x6B, 0x7A);
-static Color kPrimary(0x1B, 0x6F, 0xA8);
-static Color kBorder(0xDC, 0xE4, 0xEA);
-static Color kRowSep(0xEE, 0xF2, 0xF5);
-static Color kHover(0xF7, 0xFA, 0xFC);
-static Color kSel(0xEA, 0xF3, 0xFA);
-static Color kDanger(0xB4, 0x23, 0x18);
+// ---------------- palette (all values come from theme.h) ----------------
+
+const Theme* T = &kThemeHighContrast;
+Color kBg, kCard, kText, kMuted, kPrimary, kPrimaryHover, kBorder, kFieldBorder;
+Color kRowSep, kHover, kSel, kAltRow, kHeaderBg, kHeaderText, kHeaderSub;
+Color kTableHeadBg, kTableHeadText, kStatusText, kDisabledBg, kDisabledText;
+Color kGreen, kRed, kHintBg, kHintText, kGhostHover, kDangerSoftBg, kDangerSoftBorder;
+
+void ApplyTheme(int index) {
+    if (index < 0 || index >= kThemeCount) index = ATT_THEME_DEFAULT;
+    T = kThemes[index];
+    kBg = T->bg; kCard = T->card; kText = T->text; kMuted = T->muted;
+    kPrimary = T->primary; kPrimaryHover = T->primaryHover; kBorder = T->border;
+    kFieldBorder = T->fieldBorder; kRowSep = T->rowSep; kHover = T->hover;
+    kSel = T->sel; kAltRow = T->altRow; kHeaderBg = T->headerBg;
+    kHeaderText = T->headerText; kHeaderSub = T->headerSub;
+    kTableHeadBg = T->tableHeadBg; kTableHeadText = T->tableHeadText;
+    kStatusText = T->statusText; kDisabledBg = T->disabledBg;
+    kDisabledText = T->disabledText; kGreen = T->green; kRed = T->red;
+    kHintBg = T->hintBg; kHintText = T->hintText; kGhostHover = T->ghostHover;
+    kDangerSoftBg = T->dangerSoftBg; kDangerSoftBorder = T->dangerSoftBorder;
+}
+
+int ThemeIndexFromName(const wstring& name) {
+    for (int i = 0; i < kThemeCount; i++) {
+        if (EqualsNoCase(name, kThemes[i]->id) || EqualsNoCase(name, kThemes[i]->label)) return i;
+    }
+    return -1;
+}
+
+wstring ThemeName(int index) {
+    if (index < 0 || index >= kThemeCount) return wstring();
+    return wstring(kThemes[index]->id);
+}
 
 static App* g_app = nullptr;
 static Rect g_tabRects[7];
@@ -148,13 +171,13 @@ void DrawStr(Graphics& g, const wstring& s, const Rect& r, Font* f, const Color&
 }
 
 static void BadgeColors(const wstring& status, Color& bg, Color& fg) {
-    if (status == kAttPresent) { bg = C(0xE7, 0xF6, 0xEC); fg = C(0x1E, 0x7B, 0x3C); }
-    else if (status == kAttAbsent) { bg = C(0xFD, 0xEC, 0xEC); fg = C(0xB4, 0x23, 0x18); }
-    else if (status == kAttLeave) { bg = C(0xFF, 0xF3, 0xE0); fg = C(0xB5, 0x47, 0x08); }
-    else if (status == kAttPermission) { bg = C(0xE8, 0xF1, 0xFB); fg = C(0x1B, 0x6F, 0xA8); }
-    else if (status == kAttMission) { bg = C(0xF1, 0xEC, 0xFB); fg = C(0x59, 0x3B, 0xA8); }
-    else if (status == kAttHoliday) { bg = C(0xE6, 0xF6, 0xF7); fg = C(0x0E, 0x6E, 0x74); }
-    else { bg = C(0xEE, 0xF2, 0xF5); fg = C(0x4A, 0x5A, 0x68); }
+    if (status == kAttPresent) { bg = T->bPresentBg; fg = T->bPresentFg; }
+    else if (status == kAttAbsent) { bg = T->bAbsentBg; fg = T->bAbsentFg; }
+    else if (status == kAttLeave) { bg = T->bLeaveBg; fg = T->bLeaveFg; }
+    else if (status == kAttPermission) { bg = T->bPermBg; fg = T->bPermFg; }
+    else if (status == kAttMission) { bg = T->bMissionBg; fg = T->bMissionFg; }
+    else if (status == kAttHoliday) { bg = T->bHolidayBg; fg = T->bHolidayFg; }
+    else { bg = T->bDefaultBg; fg = T->bDefaultFg; }
 }
 
 void DrawBadge(Graphics& g, const Rect& cell, const wstring& status) {
@@ -175,13 +198,13 @@ void DrawTableCard(Graphics& g, const Table& t) {
     FillRound(g, t.area, S(10), kCard);
     Rect head = t.HeaderRect();
     GraphicsPath hp;
-    SolidBrush hb(C(0xF7, 0xFA, 0xFC));
+    SolidBrush hb(kTableHeadBg);
     Rect headInner(t.area.x, t.area.y, t.area.w, t.headerH + S(8));
-    FillRound(g, headInner, S(10), C(0xF7, 0xFA, 0xFC));
+    FillRound(g, headInner, S(10), kTableHeadBg);
     FillRect(g, Rect(t.area.x, t.area.y + t.headerH - S(1), t.area.w, S(1)), kBorder);
     for (size_t i = 0; i < t.cols.size(); i++) {
         Rect c(t.ColX((int)i), head.y, t.ColW((int)i), head.h);
-        DrawStr(g, t.cols[i].title, Rect(c.x + S(10), c.y, c.w - S(20), c.h), A().fSmall, C(0x3C, 0x4A, 0x57),
+        DrawStr(g, t.cols[i].title, Rect(c.x + S(10), c.y, c.w - S(20), c.h), A().fSmall, kTableHeadText,
                 t.cols[i].align);
     }
 }
@@ -200,20 +223,20 @@ void DrawButton(Graphics& g, const Button& b, bool hot) {
     if (b.kind == 4) return;
     Color fill, text, border;
     if (b.kind == 0) {
-        fill = b.enabled ? (hot ? C(0x17, 0x60, 0x92) : kPrimary) : C(0xBF, 0xCF, 0xDA);
+        fill = b.enabled ? (hot ? kPrimaryHover : kPrimary) : kDisabledBg;
         text = C(0xFF, 0xFF, 0xFF);
         border = fill;
     } else if (b.kind == 2) {
-        fill = hot ? C(0xFD, 0xF2, 0xF1) : kCard;
-        text = b.enabled ? kDanger : C(0xB6, 0xBD, 0xC4);
-        border = C(0xF3, 0xD4, 0xD1);
+        fill = hot ? kDangerSoftBg : kCard;
+        text = b.enabled ? kRed : kDisabledText;
+        border = kDangerSoftBorder;
     } else if (b.kind == 3) {
-        fill = hot ? C(0xEC, 0xF3, 0xF9) : kCard;
-        text = b.enabled ? kPrimary : C(0xB6, 0xBD, 0xC4);
+        fill = hot ? kGhostHover : kCard;
+        text = b.enabled ? kPrimary : kDisabledText;
         border = kBorder;
     } else {
-        fill = hot ? C(0xF3, 0xF7, 0xFA) : kCard;
-        text = b.enabled ? kText : C(0xB6, 0xBD, 0xC4);
+        fill = hot ? kHover : kCard;
+        text = b.enabled ? kText : kDisabledText;
         border = kBorder;
     }
     FillRound(g, b.r, S(8), fill);
@@ -315,19 +338,19 @@ void DrawFrame(Graphics& g) {
     ComputeFrame();
     FillRect(g, Rect(0, 0, a.width, a.height), kBg);
     // header
-    FillRect(g, Rect(0, 0, a.width, g_headerH), kCard);
+    FillRect(g, Rect(0, 0, a.width, g_headerH), kHeaderBg);
     FillRect(g, Rect(0, g_headerH - S(1), a.width, S(1)), kBorder);
     int pad = S(20);
     // right side: title
     Rect titleR(a.width - pad - S(420), S(10), S(420), S(26));
-    DrawStr(g, L"إدارة الحضور", titleR, a.fTitle, kText, AL_RIGHT);
+    DrawStr(g, L"إدارة الحضور", titleR, a.fTitle, kHeaderText, AL_RIGHT);
     Rect subR(a.width - pad - S(420), S(34), S(420), S(20));
-    DrawStr(g, L"نظام تسجيل حضور العاملين — نسخة سطح المكتب", subR, a.fSmall, kMuted, AL_RIGHT);
+    DrawStr(g, L"نظام تسجيل حضور العاملين — نسخة سطح المكتب", subR, a.fSmall, kHeaderSub, AL_RIGHT);
     // left side: today
     Rect dateR(pad, S(16), S(320), S(18));
-    DrawStr(g, ArabicLongDate(TodayIso()), dateR, a.fBold, kText, AL_LEFT);
+    DrawStr(g, ArabicLongDate(TodayIso()), dateR, a.fBold, kHeaderText, AL_LEFT);
     Rect dateSub(pad, S(34), S(320), S(18));
-    DrawStr(g, TodayIso(), dateSub, a.fSmall, kMuted, AL_LEFT);
+    DrawStr(g, TodayIso(), dateSub, a.fSmall, kHeaderSub, AL_LEFT);
 
     // tabs
     FillRect(g, Rect(0, g_headerH, a.width, g_tabsH), kCard);
@@ -346,7 +369,7 @@ void DrawFrame(Graphics& g) {
     DrawStr(g, status, Rect(pad, a.height - g_statusH, a.width - pad * 2, g_statusH), a.fSmall,
             kMuted, AL_RIGHT);
     DrawStr(g, L"Attendance · native Win32", Rect(pad, a.height - g_statusH, S(260), g_statusH),
-            a.fSmall, C(0x98, 0xA5, 0xB1), AL_LEFT);
+            a.fSmall, kStatusText, AL_LEFT);
 }
 
 void DrawContent(Graphics& g) {
