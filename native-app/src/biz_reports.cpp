@@ -170,7 +170,7 @@ bool biz::BuildReport(Db& db, int kind, const wstring& from, const wstring& to,
         r.cells.push_back(L"أيام الأذونات في الفترة"); r.cells.push_back(FormatInt(perm)); out.rows.push_back(r); r.cells.clear();
         r.cells.push_back(L"عدد الأذونات المسجلة"); r.cells.push_back(FormatInt(permCount)); out.rows.push_back(r); r.cells.clear();
         out.subtitle = emp.name;
-        out.footer = Fmt(L"الفترة من %s إلى %s", from.c_str(), to.c_str());
+        out.footer = Fmt(L"الفترة من %s إلى %s", DateWithDay(from).c_str(), DateWithDay(to).c_str());
         return true;
     }
     }
@@ -181,11 +181,13 @@ bool biz::BuildReport(Db& db, int kind, const wstring& from, const wstring& to,
         for (size_t c = 0; c < rows[i].size(); c++) {
             wstring v = rows[i][c];
             if (c == 4 && kind == 2) v = FormatNum(_wtof(v.c_str()), 2);
+            else if ((kind == 0 && c == 0) || (kind == 1 && c == 0) || (kind == 3 && c == 1) ||
+                     (kind == 2 && (c == 2 || c == 3))) v = DateWithDay(v);
             r.cells.push_back(v);
         }
         out.rows.push_back(r);
     }
-    out.subtitle = Fmt(L"من %s إلى %s", from.c_str(), to.c_str());
+    out.subtitle = Fmt(L"من %s إلى %s", DateWithDay(from).c_str(), DateWithDay(to).c_str());
     if (kind == 2) {
         double sick = 0;
         if (!db.SickTotal(from, to, sick, err)) return false;
