@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: native-app-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
