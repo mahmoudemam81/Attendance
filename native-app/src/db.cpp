@@ -79,26 +79,184 @@ const char* kSchema =
 
 }  // namespace
 
-bool Db::Open(const wstring& path, wstring& err) {
+static bool FileExistsW(const wstring& p) {
+    DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static wstring StampForFile() {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    return Fmt(L"%04d%02d%02d-%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+}
+
+static wstring ParentFolder(const wstring& p) {
+    size_t pos = p.find_last_of(L"\\/");
+    return pos == wstring::npos ? wstring() : p.substr(0, pos);
+}
+
+bool Db::QuickCheck(wstring& msg) {
+    msg.clear();
+    if (!db_) { msg = L"no connection"; return false; }
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db_, "PRAGMA quick_check;", -1, &st, nullptr) != SQLITE_OK) {
+        msg = Utf8ToW(sqlite3_errmsg(db_));
+        if (st) sqlite3_finalize(st);
+        return false;
+    }
+    bool ok = false;
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        const unsigned char* t = sqlite3_column_text(st, 0);
+        ok = (t != nullptr) && (std::string((const char*)t) == "ok");
+        if (!ok && t) msg = Utf8ToW((const char*)t);
+    } else {
+        msg = Utf8ToW(sqlite3_errmsg(db_));
+    }
+    sqlite3_finalize(st);
+    return ok;
+}
+
+bool Db::SettingExistsRaw(const wstring& key, bool& found) {
+    found = false;
+    if (!db_) return false;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT 1 FROM Settings WHERE Key=?1", -1, &st, nullptr) != SQLITE_OK) {
+        if (st) sqlite3_finalize(st);
+        return false;   // older file without a Settings table: treated as "not done yet"
+    }
+    std::string k = WToUtf8(key);
+    sqlite3_bind_text(st, 1, k.c_str(), (int)k.size(), SQLITE_TRANSIENT);
+    found = (sqlite3_step(st) == SQLITE_ROW);
+    sqlite3_finalize(st);
+    return true;
+}
+
+bool Db::EnsureColumn(const char* table, const char* column, const char* decl, wstring& err) {
+    if (!TableExists(table)) return true;
+    vector<vector<wstring> > rows;
+    std::string sql = "PRAGMA table_info(";
+    sql += table;
+    sql += ")";
+    if (!QueryRows(sql, rows, err)) return false;
+    for (size_t i = 0; i < rows.size(); i++) {
+        if (rows[i].size() > 1 && rows[i][1] == Utf8ToW(column)) return true;
+    }
+    std::string alter = "ALTER TABLE ";
+    alter += table;
+    alter += " ADD COLUMN ";
+    alter += column;
+    alter += " ";
+    alter += decl;
+    return Exec(alter.c_str(), err);
+}
+
+// Additive-only schema upgrades: missing tables come from kSchema, missing columns
+// are added with ALTER TABLE. Nothing is ever dropped, renamed or rebuilt.
+bool Db::EnsureSchemaExtras(wstring& err) {
+    struct Col { const char* table; const char* column; const char* decl; };
+    static const Col cols[] = {
+        { "Employees", "Job", "TEXT" },
+        { "Employees", "Grade", "TEXT" },
+        { "Employees", "Status", "TEXT NOT NULL DEFAULT 'على رأس العمل'" },
+        { "Employees", "IsDeleted", "INTEGER NOT NULL DEFAULT 0" },
+        { "Employees", "CreatedAt", "TEXT" },
+        { "Employees", "UpdatedAt", "TEXT" },
+        { "EmployeeAnnualBalances", "Days", "REAL NOT NULL DEFAULT 0" },
+        { "Attendance", "LeaveType", "TEXT" },
+        { "Attendance", "Note", "TEXT" },
+        { "Attendance", "IsAutoWeeklyRest", "INTEGER NOT NULL DEFAULT 0" },
+        { "Attendance", "CreatedAt", "TEXT" },
+        { "Attendance", "UpdatedAt", "TEXT" },
+        { "Leaves", "Note", "TEXT" },
+        { "Leaves", "IsCancelled", "INTEGER NOT NULL DEFAULT 0" },
+        { "Leaves", "SourceAttendanceId", "TEXT" },
+        { "Leaves", "CreatedAt", "TEXT" },
+        { "Leaves", "UpdatedAt", "TEXT" },
+        { "Permissions", "Note", "TEXT" },
+        { "Permissions", "IsCancelled", "INTEGER NOT NULL DEFAULT 0" },
+        { "Permissions", "SourceAttendanceId", "TEXT" },
+        { "Permissions", "CreatedAt", "TEXT" },
+        { "Permissions", "UpdatedAt", "TEXT" },
+        { "AuditLog", "Detail", "TEXT" }
+    };
+    const int count = (int)(sizeof(cols) / sizeof(cols[0]));
+    for (int i = 0; i < count; i++) {
+        if (!EnsureColumn(cols[i].table, cols[i].column, cols[i].decl, err)) return false;
+    }
+    return true;
+}
+
+bool Db::Open(const wstring& path, wstring& err, wstring& notice) {
     Close();
+    path_ = path;
+    notice.clear();
+    bool existed = FileExistsW(path);
+
     int rc = sqlite3_open_v2(WToUtf8(path).c_str(), &db_,
                              SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
     if (rc != SQLITE_OK) {
-        err = SqlErr(db_, "\xd8\xaa\xd8\xb9\xd8\xb0\xd8\xb1 \xd9\x81\xd8\xaa\xd8\xad \xd9\x82\xd8\xa7\xd8\xb9\xd8\xaf\xd8\xa9 \xd8\xa7\xd9\x84\xd8\xa8\xd9\x8a\xd8\xa7\xd9\x86\xd8\xa7\xd8\xaa");
+        err = SqlErr(db_, "تعذر فتح قاعدة البيانات");
         Close();
         return false;
     }
     sqlite3_busy_timeout(db_, 4000);
-    Exec("PRAGMA journal_mode=DELETE;", err);
-    Exec("PRAGMA synchronous=FULL;", err);
-    Exec("PRAGMA foreign_keys=ON;", err);
+
+    // An existing database is only ever opened. If it cannot be read it is moved
+    // aside (never deleted) and a fresh one is created.
+    if (existed) {
+        wstring checkMsg;
+        if (!QuickCheck(checkMsg)) {
+            Close();
+            wstring aside = path + L".corrupt-" + StampForFile();
+            if (!MoveFileW(path.c_str(), aside.c_str())) {
+                err = L"قاعدة البيانات غير قابلة للقراءة، وتعذر تحريكها جانبًا.";
+                return false;
+            }
+            notice = L"ملف قاعدة البيانات كان تالفًا، فتم تحريكه جانبًا باسم:\n" + aside +
+                     L"\nوتم إنشاء قاعدة بيانات جديدة فارغة.";
+            rc = sqlite3_open_v2(WToUtf8(path).c_str(), &db_,
+                                 SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
+            if (rc != SQLITE_OK) {
+                err = SqlErr(db_, "تعذر إنشاء قاعدة بيانات جديدة");
+                Close();
+                return false;
+            }
+            sqlite3_busy_timeout(db_, 4000);
+            existed = false;
+        }
+    }
+
+    wstring pragmaErr;
+    Exec("PRAGMA journal_mode=DELETE;", pragmaErr);
+    Exec("PRAGMA synchronous=FULL;", pragmaErr);
+    Exec("PRAGMA foreign_keys=ON;", pragmaErr);
+
+    // One-time safety copy of an existing database, taken before any schema work.
+    if (existed) {
+        bool done = false;
+        SettingExistsRaw(L"FirstRunBackupDone", done);
+        if (!done) {
+            wstring bdir = JoinPath(ParentFolder(path), L"backups");
+            if (EnsureFolder(bdir)) {
+                wstring target = JoinPath(bdir, L"attendance-" + StampForFile() + L".db");
+                if (CopyFileW(path.c_str(), target.c_str(), TRUE)) {
+                    if (notice.empty()) notice = L"تم أخذ نسخة احتياطية تلقائية قبل أي تعديل:\n" + target;
+                    else notice += L"\n\nونسخة احتياطية: " + target;
+                }
+            }
+        }
+    }
+
     if (!Exec(kSchema, err)) return false;
+    if (!EnsureSchemaExtras(err)) return false;
+
     wstring v;
     bool found = false;
     if (!GetSetting(L"SchemaVersion", v, found, err)) return false;
     if (!found) {
         if (!SetSetting(L"SchemaVersion", L"1", err)) return false;
     }
+    if (existed) SetSetting(L"FirstRunBackupDone", NowStamp(), err);
     return true;
 }
 
