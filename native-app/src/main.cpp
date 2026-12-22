@@ -78,6 +78,13 @@ static void RunScreenshots(const wstring& folder) {
     a.repFrom = Fmt(L"%04d-01-01", a.year);
     a.repTo = TodayIso();
     SaveScreenshots(folder);
+    // one more shot of the daily sheet at a date that is not today, so the build proves
+    // the date field, its weekday label and the header date all follow the selection
+    a.attDate = AddDaysIso(TodayIso(), -4);
+    Navigate(SC_ATTENDANCE);
+    LoadAttendance();
+    LayoutScreen(SC_ATTENDANCE);
+    RenderScreenToPng(JoinPath(folder, L"screen-3-date.png"));
 }
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmdShow) {
@@ -93,6 +100,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     wstring shotFolder;
     wstring themeName;
     wstring windowShotPath;
+    wstring attDateArg;
     bool shotMode = false;
     for (int i = 1; i < argc; i++) {
         if (lstrcmpiW(argv[i], L"--screenshots") == 0 && i + 1 < argc) {
@@ -104,6 +112,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
             i++;
         } else if (lstrcmpiW(argv[i], L"--theme") == 0 && i + 1 < argc) {
             themeName = argv[i + 1];
+            i++;
+        } else if (lstrcmpiW(argv[i], L"--attdate") == 0 && i + 1 < argc) {
+            attDateArg = argv[i + 1];
             i++;
         }
     }
@@ -138,6 +149,14 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
 
     if (!openNotice.empty() && !shotMode && windowShotPath.empty()) {
         MessageBoxW(a.hwnd, openNotice.c_str(), L"إدارة الحضور", MB_OK | MB_ICONINFORMATION);
+    }
+
+    if (!attDateArg.empty() && IsIsoDate(attDateArg)) {
+        a.attDate = attDateArg;
+        Navigate(SC_ATTENDANCE);
+        LoadAttendance();
+        LayoutScreen(SC_ATTENDANCE);
+        InvalidateRect(a.hwnd, nullptr, FALSE);
     }
 
     int rc = 0;
