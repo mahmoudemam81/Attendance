@@ -65,11 +65,15 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     wstring shotFolder;
     wstring themeName;
+    wstring windowShotPath;
     bool shotMode = false;
     for (int i = 1; i < argc; i++) {
         if (lstrcmpiW(argv[i], L"--screenshots") == 0 && i + 1 < argc) {
             shotMode = true;
             shotFolder = argv[i + 1];
+            i++;
+        } else if (lstrcmpiW(argv[i], L"--windowshot") == 0 && i + 1 < argc) {
+            windowShotPath = argv[i + 1];
             i++;
         } else if (lstrcmpiW(argv[i], L"--theme") == 0 && i + 1 < argc) {
             themeName = argv[i + 1];
@@ -105,7 +109,15 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     }
 
     int rc = 0;
-    if (shotMode) {
+    if (!windowShotPath.empty()) {
+        DWORD until = GetTickCount() + 700;
+        MSG m;
+        while (GetTickCount() < until) {
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+            Sleep(20);
+        }
+        CaptureWindow(windowShotPath);
+    } else if (shotMode) {
         RunScreenshots(shotFolder);
     } else {
         rc = RunMessageLoop();
