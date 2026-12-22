@@ -31,13 +31,13 @@ void DropPaint(HWND hwnd) {
         Graphics g(mem);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-        FillRect(g, Rect(0, 0, rc.right, rc.bottom), C(0xFF, 0xFF, 0xFF));
+        FillRect(g, Rect(0, 0, rc.right, rc.bottom), kCard);
         for (int i = 0; i < (int)g_drop.items.size(); i++) {
             Rect r(0, i * g_drop.rowH, rc.right, g_drop.rowH);
-            if (i == g_drop.hover) FillRect(g, r, C(0xEA, 0xF3, 0xFA));
-            else if (i == g_drop.cur) FillRect(g, r, C(0xF7, 0xFA, 0xFC));
+            if (i == g_drop.hover) FillRect(g, r, kSel);
+            else if (i == g_drop.cur) FillRect(g, r, kHover);
             DrawStr(g, g_drop.items[i], Rect(r.x + S(10), r.y, r.w - S(20), r.h), A().fBody,
-                    C(0x1F, 0x2A, 0x33), AL_RIGHT);
+                    kText, AL_RIGHT);
         }
     }
     BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
@@ -182,22 +182,22 @@ void FormPaint(HWND hwnd) {
         Graphics g(mem);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-        FillRect(g, Rect(0, 0, rc.right, rc.bottom), C(0xF3, 0xF6, 0xF8));
+        FillRect(g, Rect(0, 0, rc.right, rc.bottom), kBg);
         for (size_t i = 0; i < g_form.fields->size(); i++) {
             FormField& f = (*g_form.fields)[i];
-            DrawStr(g, f.label, f.labelRect, A().fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
+            DrawStr(g, f.label, f.labelRect, A().fSmall, kMuted, AL_RIGHT);
             if (f.type == 1) {
-                FillRound(g, f.boxRect, S(8), C(0xFF, 0xFF, 0xFF));
-                StrokeRound(g, f.boxRect, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+                FillRound(g, f.boxRect, S(8), kCard);
+                StrokeRound(g, f.boxRect, S(8), kBorder, 1.0f);
                 DrawStr(g, f.value, Rect(f.boxRect.x + S(12), f.boxRect.y, f.boxRect.w - S(40), f.boxRect.h),
-                        A().fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
+                        A().fBody, kText, AL_RIGHT);
                 int cx = f.boxRect.x + S(18), cy = f.boxRect.y + f.boxRect.h / 2;
-                Pen pen(C(0x5B, 0x6B, 0x7A), 1.6f);
+                Pen pen(kMuted, 1.6f);
                 g.DrawLine(&pen, cx - S(4), cy - S(2), cx, cy + S(3));
                 g.DrawLine(&pen, cx, cy + S(3), cx + S(4), cy - S(2));
             } else {
-                FillRound(g, f.boxRect, S(8), C(0xFF, 0xFF, 0xFF));
-                StrokeRound(g, f.boxRect, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+                FillRound(g, f.boxRect, S(8), kCard);
+                StrokeRound(g, f.boxRect, S(8), kBorder, 1.0f);
             }
         }
         Button ok; ok.id = 1; ok.r = g_form.okRect; ok.label = L"حفظ"; ok.kind = 0; ok.enabled = true;
