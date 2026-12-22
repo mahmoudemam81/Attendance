@@ -40,7 +40,7 @@ jobs:
             ('call "' + $vcvars + '"'),
             ('cl ' + $common + ' /TC /DSQLITE_THREADSAFE=0 /DSQLITE_OMIT_LOAD_EXTENSION /DSQLITE_DEFAULT_MEMSTATUS=0 /DSQLITE_OMIT_DEPRECATED /c native-app\sqlite\sqlite3.c'),
             ('rc /nologo /fo build\native\app.res native-app\app.rc'),
-            ('cl ' + $common + ' /Isrc /Inative-app\sqlite /Inative-app\src /c native-app\src\app.cpp native-app\src\models.cpp native-app\src\db.cpp native-app\src\biz_rules.cpp native-app\src\biz_reports.cpp native-app\src\biz_backup.cpp native-app\src\ui.cpp native-app\src\screens.cpp native-app\src\dialogs.cpp native-app\src\commands.cpp native-app\src\main.cpp'),
+            ('cl ' + $common + ' /Inative-app /Inative-app\sqlite /Inative-app\src /c native-app\src\app.cpp native-app\src\models.cpp native-app\src\db.cpp native-app\src\biz_rules.cpp native-app\src\biz_reports.cpp native-app\src\biz_backup.cpp native-app\src\ui.cpp native-app\src\screens.cpp native-app\src\dialogs.cpp native-app\src\commands.cpp native-app\src\main.cpp'),
             'cl /nologo /MT /EHsc build\native\*.obj build\native\app.res /link /SUBSYSTEM:WINDOWS,6.01 /MACHINE:X86 /MANIFEST:EMBED /MANIFESTINPUT:native-app\app.manifest /OUT:dist\native\Attendance.exe user32.lib gdi32.lib gdiplus.lib shell32.lib comdlg32.lib ole32.lib advapi32.lib'
           )
           Set-Content -Path build-native.bat -Value $lines -Encoding ascii
