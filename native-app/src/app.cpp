@@ -142,6 +142,25 @@ wstring ArabicLongDate(const wstring& iso) {
 
 wstring HumanDate(const wstring& iso) { return iso; }
 
+wstring ArabicDayName(const wstring& iso) {
+    static const wchar_t* days[7] = { L"الأحد", L"الاثنين", L"الثلاثاء", L"الأربعاء",
+                                      L"الخميس", L"الجمعة", L"السبت" };
+    if (!IsIsoDate(iso)) return wstring();
+    return wstring(days[DayOfWeekIso(iso)]);
+}
+
+wstring DateWithDay(const wstring& iso) {
+    if (!IsIsoDate(iso)) return iso;
+    return iso + L" (" + ArabicDayName(iso) + L")";
+}
+
+wstring TimestampWithDay(const wstring& ts) {
+    if (ts.size() < 10) return ts;
+    wstring date = ts.substr(0, 10);
+    wstring rest = ts.substr(10);
+    return DateWithDay(date) + rest;
+}
+
 // ---------------- paths ----------------
 wstring ExeFolder() {
     wchar_t buf[MAX_PATH * 2];
