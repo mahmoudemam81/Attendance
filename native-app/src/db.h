@@ -10,7 +10,8 @@ public:
     Db() {}
     ~Db() { Close(); }
 
-    bool Open(const wstring& path, wstring& err);
+    bool Open(const wstring& path, wstring& err, wstring& notice);
+    const wstring& Path() const { return path_; }
     void Close();
     bool IsOpen() const { return db_ != nullptr; }
     sqlite3* raw() { return db_; }
@@ -73,4 +74,9 @@ public:
 
 private:
     sqlite3* db_ = nullptr;
+    wstring path_;
+    bool QuickCheck(wstring& msg);
+    bool SettingExistsRaw(const wstring& key, bool& found);
+    bool EnsureColumn(const char* table, const char* column, const char* decl, wstring& err);
+    bool EnsureSchemaExtras(wstring& err);
 };
