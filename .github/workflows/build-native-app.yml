@@ -134,13 +134,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $db = 'dist\native\data\attendance.db'
           if (-not (Test-Path $db)) { throw 'the smoke test did not create a database' }
-          $script = @'
-import sqlite3, sys
-c = sqlite3.connect(sys.argv[1])
-for t in ('Employees', 'Attendance', 'Leaves', 'Permissions', 'AuditLog'):
-    print(t, c.execute('select count(*) from ' + t).fetchone()[0])
-'@
-          Set-Content -Path count.py -Value $script -Encoding utf8
+          $lines = @()
+          $lines += 'import sqlite3, sys'
+          $lines += 'c = sqlite3.connect(sys.argv[1])'
+          $lines += 'for t in ("Employees", "Attendance", "Leaves", "Permissions", "AuditLog"):'
+          $lines += '    print(t, c.execute("select count(*) from " + t).fetchone()[0])'
+          Set-Content -Path count.py -Value $lines -Encoding utf8
           $before = python count.py $db
           Write-Host 'before reopening:'
           $before | ForEach-Object { Write-Host $_ }
@@ -150,7 +149,7 @@ for t in ('Employees', 'Attendance', 'Leaves', 'Permissions', 'AuditLog'):
           $after = python count.py $db
           Write-Host 'after reopening:'
           $after | ForEach-Object { Write-Host $_ }
-          if (($before -join "`n") -ne ($after -join "`n")) { throw 'row counts changed after reopening an existing database' }
+          if (($before -join "|") -ne ($after -join "|")) { throw 'row counts changed after reopening an existing database' }
           $backups = @(Get-ChildItem 'dist\native\data\backups' -Filter *.db -ErrorAction SilentlyContinue)
           Write-Host ('automatic first-run backups: ' + $backups.Count)
           if ($backups.Count -ne 1) { throw ('expected exactly one automatic backup, found ' + $backups.Count) }
