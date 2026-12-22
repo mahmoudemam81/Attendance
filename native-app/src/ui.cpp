@@ -347,11 +347,13 @@ void DrawFrame(Graphics& g) {
     DrawStr(g, L"إدارة الحضور", titleR, a.fTitle, kHeaderText, AL_RIGHT);
     Rect subR(a.width - pad - S(420), S(34), S(420), S(20));
     DrawStr(g, L"نظام تسجيل حضور العاملين — نسخة سطح المكتب", subR, a.fSmall, kHeaderSub, AL_RIGHT);
-    // left side: today
+    // left side: the date in context — the selected attendance date on that screen,
+    // today everywhere else
+    wstring headerDate = (a.screen == SC_ATTENDANCE && IsIsoDate(a.attDate)) ? a.attDate : TodayIso();
     Rect dateR(pad, S(16), S(320), S(18));
-    DrawStr(g, ArabicLongDate(TodayIso()), dateR, a.fBold, kHeaderText, AL_LEFT);
+    DrawStr(g, ArabicLongDate(headerDate), dateR, a.fBold, kHeaderText, AL_LEFT);
     Rect dateSub(pad, S(34), S(320), S(18));
-    DrawStr(g, TodayIso(), dateSub, a.fSmall, kHeaderSub, AL_LEFT);
+    DrawStr(g, DateWithDay(headerDate), dateSub, a.fSmall, kHeaderSub, AL_LEFT);
 
     // tabs
     FillRect(g, Rect(0, g_headerH, a.width, g_tabsH), kCard);
@@ -532,7 +534,8 @@ bool CaptureWindow(const wstring& path) {
     HDC mem = CreateCompatibleDC(hdc);
     HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
     HGDIOBJ old = SelectObject(mem, bmp);
-    BOOL ok = PrintWindow(a.hwnd, mem, 0);
+    BOOL ok = PrintWindow(a.hwnd, mem, 2);   // 2 = PW_RENDERFULLCONTENT (child fields too)
+    if (!ok) ok = PrintWindow(a.hwnd, mem, 0);
     SelectObject(mem, old);
     Bitmap* gbmp = Bitmap::FromHBITMAP(bmp, nullptr);
     CLSID pngClsid;
@@ -563,14 +566,29 @@ static int GetEncoderClsid(const WCHAR* format, CLSID* pClsid) {
     return res;
 }
 
-void SaveScreenshots(const wstring& folder) {
+// Render whatever screen is current into a PNG at the reference size.
+void RenderScreenToPng(const wstring& path) {
     App& a = A();
-    EnsureFolder(folder);
     CLSID pngClsid;
     if (GetEncoderClsid(L"image/png", &pngClsid) < 0) return;
     int w = S(1280), h = S(820);
     a.width = w;
     a.height = h;
+    Bitmap bmp(w, h, PixelFormat32bppARGB);
+    {
+        Graphics g(&bmp);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        g.SetPixelOffsetMode(PixelOffsetModeHalf);
+        DrawFrame(g);
+        DrawContent(g);
+    }
+    bmp.Save(path.c_str(), &pngClsid, nullptr);
+}
+
+void SaveScreenshots(const wstring& folder) {
+    App& a = A();
+    EnsureFolder(folder);
     for (int i = 0; i < SC_COUNT; i++) {
         Navigate(i);
         // select the first log row so the diagnostic shot shows the selection
@@ -582,17 +600,7 @@ void SaveScreenshots(const wstring& folder) {
             a.permSel = 0;
             LayoutScreen(SC_PERMISSIONS);
         }
-        Bitmap bmp(w, h, PixelFormat32bppARGB);
-        {
-            Graphics g(&bmp);
-            g.SetSmoothingMode(SmoothingModeAntiAlias);
-            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-            g.SetPixelOffsetMode(PixelOffsetModeHalf);
-            DrawFrame(g);
-            DrawContent(g);
-        }
-        wstring path = JoinPath(folder, Fmt(L"screen-%d.png", i + 1));
-        bmp.Save(path.c_str(), &pngClsid, nullptr);
+        RenderScreenToPng(JoinPath(folder, Fmt(L"screen-%d.png", i + 1)));
     }
 }
 
