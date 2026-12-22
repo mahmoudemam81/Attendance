@@ -595,6 +595,155 @@ static void T24_ManualStatusBeatsPermission() {
           Fmt(L"ok=%d status=%ls", (int)ok, row.status.c_str()));
 }
 
+// 25) saving a day that is already a leave, with no change, must not create a second
+//     leave row and must not deduct again
+static void T25_SaveUnchangedLeaveNoDuplicate() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"25) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    LeaveRec l;
+    bool ok = f.AddLeave(e, kLeaveAnnual, L"2026-12-13", L"2026-12-17", &l);
+    vector<AttRow> rows;
+    f.db.LoadAttendance(L"2026-12-15", rows, f.err);
+    bool saved = !rows.empty() && f.AttendanceSave(L"2026-12-15", rows);
+    vector<LeaveRec> leaves;
+    f.db.LoadLeaves(2026, leaves, f.err);
+    int live = 0;
+    double sum = 0;
+    for (size_t i = 0; i < leaves.size(); i++) {
+        if (leaves[i].empId != e.id || leaves[i].cancelled) continue;
+        live++;
+        sum += leaves[i].days;
+    }
+    double used = f.Used(e.id, 2026, kLeaveAnnual);
+    Check(ok && saved && live == 1 && sum == 5 && used == 5,
+          L"25) حفظ يوم داخل إجازة 5 أيام من غير تغيير: سجل إجازة واحد بس ومفيش خصم إضافي",
+          Fmt(L"ok=%d saved=%d live=%d sum=%ls used=%ls msg=%ls", (int)ok, (int)saved, live,
+              Num(sum).c_str(), Num(used).c_str(), f.msg.c_str()));
+}
+
+// 26) changing one day of a multi-day leave to "present" takes that day out of the
+//     leave (split), keeps the rest, and fixes the balance exactly
+static void T26_ChangeDayToPresentSplitsLeave() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"26) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    LeaveRec l;
+    bool ok = f.AddLeave(e, kLeaveAnnual, L"2026-12-13", L"2026-12-17", &l);
+    vector<AttRow> rows;
+    f.db.LoadAttendance(L"2026-12-15", rows, f.err);
+    wstring attId = rows.empty() ? wstring() : rows[0].existingId;
+    if (!rows.empty()) { rows[0].status = kAttPresent; rows[0].leaveType.clear(); }
+    bool saved = !rows.empty() && f.AttendanceSave(L"2026-12-15", rows);
+    vector<LeaveRec> leaves;
+    f.db.LoadLeaves(2026, leaves, f.err);
+    int live = 0;
+    bool covers15 = false;
+    bool partsOk = false;
+    double sum = 0;
+    for (size_t i = 0; i < leaves.size(); i++) {
+        if (leaves[i].empId != e.id || leaves[i].cancelled) continue;
+        live++;
+        sum += leaves[i].days;
+        if (leaves[i].from <= L"2026-12-15" && leaves[i].to >= L"2026-12-15") covers15 = true;
+    }
+    for (size_t i = 0; i < leaves.size(); i++) {
+        if (leaves[i].empId != e.id || leaves[i].cancelled) continue;
+        if (leaves[i].from == L"2026-12-13" && leaves[i].to == L"2026-12-14") partsOk = true;
+        if (leaves[i].from == L"2026-12-16" && leaves[i].to == L"2026-12-17") partsOk = true;
+    }
+    double used = f.Used(e.id, 2026, kLeaveAnnual);
+    wstring linkLeave, linkPerm;
+    f.db.GetAttendanceLinks(attId, linkLeave, linkPerm, f.err);
+    AttRow row;
+    bool found = false;
+    f.db.GetAttendanceRow(e.id, L"2026-12-15", row, found, f.err);
+    Check(ok && saved && live == 2 && !covers15 && partsOk && sum == 4 && used == 4 &&
+          found && row.status == kAttPresent && linkLeave.empty(),
+          L"26) تغيير يوم واحد لـ«حاضر»: الإجازة اتقسمت (13-14 و16-17) والرصيد بقى 4 والرابط اتفك",
+          Fmt(L"saved=%d live=%d covers15=%d parts=%d sum=%ls used=%ls link=%ls msg=%ls",
+              (int)saved, live, (int)covers15, (int)partsOk, Num(sum).c_str(), Num(used).c_str(),
+              linkLeave.c_str(), f.msg.c_str()));
+}
+
+// 27) changing the type of a one-day leave updates that same row and recomputes balances
+static void T27_ChangeLeaveTypeInPlace() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"27) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    LeaveRec l;
+    bool ok = f.AddLeave(e, kLeaveAnnual, L"2026-12-15", L"2026-12-15", &l);
+    vector<AttRow> rows;
+    f.db.LoadAttendance(L"2026-12-15", rows, f.err);
+    if (!rows.empty()) { rows[0].status = kAttLeave; rows[0].leaveType = kLeaveCasual; }
+    bool saved = !rows.empty() && f.AttendanceSave(L"2026-12-15", rows);
+    vector<LeaveRec> leaves;
+    f.db.LoadLeaves(2026, leaves, f.err);
+    int live = 0;
+    wstring type;
+    wstring id;
+    for (size_t i = 0; i < leaves.size(); i++) {
+        if (leaves[i].empId != e.id || leaves[i].cancelled) continue;
+        live++;
+        type = leaves[i].type;
+        id = leaves[i].id;
+    }
+    double annual = f.Used(e.id, 2026, kLeaveAnnual);
+    double casual = f.Used(e.id, 2026, kLeaveCasual);
+    Check(ok && saved && live == 1 && id == l.id && type == kLeaveCasual && annual == 0 && casual == 1,
+          L"27) تغيير نوع إجازة يوم واحد لـ«عارضة»: نفس السجل بيتحدّث والرصيدين يتظبطوا",
+          Fmt(L"saved=%d live=%d sameId=%d type=%ls annual=%ls casual=%ls", (int)saved, live,
+              (int)(id == l.id), type.c_str(), Num(annual).c_str(), Num(casual).c_str()));
+}
+
+// 28) leave -> present -> leave again must not leave two live records behind
+static void T28_BackToLeaveNoDuplicate() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"28) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    bool ok = f.AddLeave(e, kLeaveAnnual, L"2026-12-15", L"2026-12-15");
+    vector<AttRow> rows;
+    f.db.LoadAttendance(L"2026-12-15", rows, f.err);
+    if (!rows.empty()) { rows[0].status = kAttPresent; rows[0].leaveType.clear(); }
+    bool toPresent = !rows.empty() && f.AttendanceSave(L"2026-12-15", rows);
+    f.db.LoadAttendance(L"2026-12-15", rows, f.err);
+    if (!rows.empty()) { rows[0].status = kAttLeave; rows[0].leaveType = kLeaveAnnual; }
+    bool backToLeave = !rows.empty() && f.AttendanceSave(L"2026-12-15", rows);
+    vector<LeaveRec> leaves;
+    f.db.LoadLeaves(2026, leaves, f.err);
+    int live = 0;
+    for (size_t i = 0; i < leaves.size(); i++) {
+        if (leaves[i].empId == e.id && !leaves[i].cancelled) live++;
+    }
+    double used = f.Used(e.id, 2026, kLeaveAnnual);
+    Check(ok && toPresent && backToLeave && live == 1 && used == 1,
+          L"28) حاضر ثم إجازة تاني في نفس اليوم: سجل واحد بس ومفيش تكرار ولا خصم مضاعف",
+          Fmt(L"ok=%d toPresent=%d back=%d live=%d used=%ls", (int)ok, (int)toPresent,
+              (int)backToLeave, live, Num(used).c_str()));
+}
+
+// 29) changing one day of a multi-day leave to another leave type gives that day its own
+//     record of the new type and leaves the rest on the old type
+static void T29_MultiDayTypeChange() {
+    Fixture f;
+    if (!f.open()) { Check(false, L"29) فتح قاعدة الاختبار"); return; }
+    Employee e = f.AddEmp(L"1", L"عامل واحد", 21);
+    bool ok = f.AddLeave(e, kLeaveAnnual, L"2026-12-13", L"2026-12-17");
+    vector<AttRow> rows;
+    f.db.LoadAttendance(L"2026-12-15", rows, f.err);
+    if (!rows.empty()) { rows[0].status = kAttLeave; rows[0].leaveType = kLeaveCasual; }
+    bool saved = !rows.empty() && f.AttendanceSave(L"2026-12-15", rows);
+    double annual = f.Used(e.id, 2026, kLeaveAnnual);
+    double casual = f.Used(e.id, 2026, kLeaveCasual);
+    AttRow row;
+    bool found = false;
+    f.db.GetAttendanceRow(e.id, L"2026-12-15", row, found, f.err);
+    Check(ok && saved && annual == 4 && casual == 1 && found && row.leaveType == kLeaveCasual,
+          L"29) تغيير نوع يوم داخل إجازة 5 أيام: اليوم بقى عارضة (1) والباقي اعتيادي (4)",
+          Fmt(L"saved=%d annual=%ls casual=%ls status=%ls type=%ls", (int)saved, Num(annual).c_str(),
+              Num(casual).c_str(), row.status.c_str(), row.leaveType.c_str()));
+}
+
 int main() {
     SetConsoleOutputCP(CP_UTF8);
     printf("Attendance native - leave / balance / permission rule tests\n");
@@ -623,6 +772,11 @@ int main() {
     T22_OldOverlapsUntouched();
     T23_ReopenKeepsData();
     T24_ManualStatusBeatsPermission();
+    T25_SaveUnchangedLeaveNoDuplicate();
+    T26_ChangeDayToPresentSplitsLeave();
+    T27_ChangeLeaveTypeInPlace();
+    T28_BackToLeaveNoDuplicate();
+    T29_MultiDayTypeChange();
     printf("===========================================================\n");
     printf("passed: %d   failed: %d   total: %d\n", g_pass, g_fail, g_num);
     printf("%s\n", g_fail == 0 ? "ALL TESTS PASSED" : "TESTS FAILED");
