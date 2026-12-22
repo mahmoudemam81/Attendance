@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "resource.h"
 
 using namespace Gdiplus;
 
@@ -476,6 +477,8 @@ bool Start(HINSTANCE inst, const wstring& dataFolder, bool showWindow) {
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
+    wc.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(32), S(32), LR_DEFAULTCOLOR);
+    wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(16), S(16), LR_DEFAULTCOLOR);
     wc.lpszClassName = L"AttendanceNativeMain";
     if (!RegisterClassExW(&wc)) return false;
 
@@ -512,6 +515,34 @@ void Shutdown() {
     if (g_uiFont) { DeleteObject(g_uiFont); g_uiFont = nullptr; }
     a.db.Close();
     if (g_gdiplusToken) { GdiplusShutdown(g_gdiplusToken); g_gdiplusToken = 0; }
+}
+
+// ---------------- window capture (proves the title bar icon) ----------------
+bool CaptureWindow(const wstring& path) {
+    App& a = A();
+    if (!a.hwnd) return false;
+    RECT rc;
+    GetWindowRect(a.hwnd, &rc);
+    int w = rc.right - rc.left;
+    int h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0) return false;
+    HDC hdc = GetWindowDC(a.hwnd);
+    HDC mem = CreateCompatibleDC(hdc);
+    HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+    HGDIOBJ old = SelectObject(mem, bmp);
+    BOOL ok = PrintWindow(a.hwnd, mem, 0);
+    SelectObject(mem, old);
+    Bitmap* gbmp = Bitmap::FromHBITMAP(bmp, nullptr);
+    CLSID pngClsid;
+    bool saved = false;
+    if (gbmp && GetEncoderClsid(L"image/png", &pngClsid) >= 0) {
+        saved = (gbmp->Save(path.c_str(), &pngClsid, nullptr) == Ok);
+    }
+    delete gbmp;
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(a.hwnd, hdc);
+    return ok && saved;
 }
 
 // ---------------- screenshots (used by CI smoke test) ----------------
@@ -637,10 +668,15 @@ bool AskBox(const wstring& text) {
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     App& a = A();
     switch (msg) {
-    case WM_CREATE:
+    case WM_CREATE: {
         a.hwnd = hwnd;
+        HICON big = (HICON)LoadImageW(a.inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(32), S(32), LR_DEFAULTCOLOR);
+        HICON small = (HICON)LoadImageW(a.inst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, S(16), S(16), LR_DEFAULTCOLOR);
+        if (big) SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
+        if (small) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small);
         Navigate(SC_HOME);
         return 0;
+    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
