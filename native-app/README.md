@@ -71,6 +71,15 @@ native-app/
 
 الاختيار وقت البناء: `/DATT_THEME_DEFAULT=0|1|2`، أو وقت التشغيل: `Attendance.exe --theme dark|high-contrast|slate`.
 
+## أمان البيانات (فتح قاعدة موجودة)
+- البرنامج **بيفتح** `data\attendance.db` لو موجود، ومبينشئه من جديد إلا لو مش موجود.
+- كل عبارات المخطط `CREATE TABLE/INDEX/VIEW IF NOT EXISTS` — مفيش أي `DROP` أو `DELETE` أو إعادة إنشاء عند التشغيل.
+- أي ترقية للمخطط **إضافية فقط**: إنشاء الجداول الناقصة، و`ALTER TABLE ADD COLUMN` للأعمدة الناقصة.
+- أول تشغيل على قاعدة موجودة بياخد نسخة تلقائية في `data\backups\attendance-YYYYMMDD-HHMMSS.db` **مرة واحدة بس** (بيتسجل في `Settings.FirstRunBackupDone`).
+- ملف تالف بيتحرك جانبًا باسم `attendance.db.corrupt-YYYYMMDD-HHMMSS` — مش بيتمسح.
+- قبل أي «استعادة نسخة احتياطية» بيتاخد ملف أمان إضافي `data\backups\pre-restore-...db`.
+- المسار الوحيد اللي بيستبدل البيانات هو «استعادة نسخة احتياطية» وبيحتاج تأكيد من المستخدم.
+
 ## ملاحظات
 - `--screenshots <folder>`: وضع تشخيصي بيرسم الشاشات السبع كصور PNG من غير ما يفتح نافذة (يستخدم في البناء الآلي للتحقق البصري).
 - الطباعة لـPDF تحتاج طابعة PDF على الجهاز (ويندوز 7 مفيهوش Microsoft Print to PDF).
