@@ -1,0 +1,105 @@
+#include "ui.h"
+
+using namespace ui;
+
+static void SeedDemoData() {
+    App& a = A();
+    wstring err;
+    vector<Employee> existing;
+    a.db.LoadEmployees(a.year, existing, err);
+    if (!existing.empty()) return;
+    struct Demo { const wchar_t* no; const wchar_t* name; const wchar_t* job; const wchar_t* grade; int annual; };
+    Demo demo[] = {
+        { L"1001", L"محمد إبراهيم السيد", L"مهندس شبكات", L"الثانية", 21 },
+        { L"1002", L"أحمد سامي عبد الله", L"فني كهرباء", L"الثالثة", 21 },
+        { L"1003", L"مصطفى كامل حسن", L"مراقب أمن", L"الرابعة", 18 },
+        { L"1004", L"كريم فؤاد محمود", L"محاسب", L"الثانية", 21 },
+        { L"1005", L"ياسمين عادل رشاد", L"سكرتير تنفيذي", L"الثالثة", 21 },
+        { L"1006", L"عمرو طارق زكي", L"مهندس صيانة", L"الأولى", 24 },
+    };
+    for (int i = 0; i < 6; i++) {
+        Employee e;
+        e.no = demo[i].no;
+        e.name = demo[i].name;
+        e.job = demo[i].job;
+        e.grade = demo[i].grade;
+        e.status = kSvcActive;
+        e.annualDays = demo[i].annual;
+        a.db.InsertEmployee(e, a.year, err);
+    }
+    a.db.LoadEmployees(a.year, existing, err);
+    for (size_t i = 0; i < existing.size() && i < 6; i++) {
+        wstring id = NewId();
+        wstring status = kAttPresent;
+        wstring leaveType;
+        wstring note;
+        if (i == 1) { status = kAttAbsent; note = L"بدون إخطار"; }
+        if (i == 2) { status = kAttLeave; leaveType = kLeaveAnnual; note = L"إجازة سنوية"; }
+        if (i == 3) { status = kAttPermission; note = L"إذن ساعتين"; }
+        if (i == 4) { status = kAttMission; note = L"مأمورية خارجية"; }
+        a.db.InsertAttendance(id, existing[i].id, TodayIso(), status, leaveType, note, false, err);
+    }
+    a.db.AddAudit(L"تهيئة بيانات تجريبية", L"تشغيل وضع لقطات الشاشة", err);
+}
+
+static void RunScreenshots(const wstring& folder) {
+    App& a = A();
+    SeedDemoData();
+    a.empSearch.clear();
+    a.attSearch.clear();
+    a.repKind = 0;
+    a.repFrom = Fmt(L"%04d-01-01", a.year);
+    a.repTo = TodayIso();
+    SaveScreenshots(folder);
+}
+
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmdShow) {
+    (void)hPrev; (void)lpCmdLine; (void)nCmdShow;
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"AttendanceNativeWin32_SingleInstance");
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        MessageBoxW(nullptr, L"التطبيق مفتوح بالفعل.", L"إدارة الحضور", MB_OK | MB_ICONINFORMATION);
+        return 0;
+    }
+
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    wstring shotFolder;
+    bool shotMode = false;
+    for (int i = 1; i < argc; i++) {
+        if (lstrcmpiW(argv[i], L"--screenshots") == 0 && i + 1 < argc) {
+            shotMode = true;
+            shotFolder = argv[i + 1];
+            i++;
+        }
+    }
+
+    App& a = A();
+    wstring folder = ExeFolder();
+    wstring dataFolder = JoinPath(folder, L"data");
+    if (!EnsureFolder(dataFolder)) {
+        MessageBoxW(nullptr, L"تعذر إنشاء مجلد البيانات data بجوار البرنامج.\nتأكد أن المجلد قابل للكتابة.",
+                    L"إدارة الحضور", MB_OK | MB_ICONERROR);
+        return 1;
+    }
+    a.dbPath = JoinPath(dataFolder, L"attendance.db");
+    wstring err;
+    if (!a.db.Open(a.dbPath, err)) {
+        MessageBoxW(nullptr, (L"تعذر فتح قاعدة البيانات:\n" + err).c_str(), L"إدارة الحضور", MB_OK | MB_ICONERROR);
+        return 1;
+    }
+
+    if (!Start(hInst, dataFolder, !shotMode)) {
+        MessageBoxW(nullptr, L"تعذر بدء الواجهة.", L"إدارة الحضور", MB_OK | MB_ICONERROR);
+        return 1;
+    }
+
+    int rc = 0;
+    if (shotMode) {
+        RunScreenshots(shotFolder);
+    } else {
+        rc = RunMessageLoop();
+    }
+    Shutdown();
+    if (mutex) CloseHandle(mutex);
+    return rc;
+}
