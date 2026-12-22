@@ -69,7 +69,7 @@ double biz::CountLeaveDays(Db& db, const wstring& empId, const wstring& type,
         if (!counted) {
             bool found = false;
             wstring status;
-            if (!db.AttendanceHasRecord(empId, d, found, status, err)) return 0;
+            if (!db.AttendanceHasRecord(empId, d, found, status, err)) return -1;
             if (found && status != kAttWeeklyRest) counted = true;
         }
         if (counted) days += 1;
@@ -123,6 +123,7 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
                          wstring& err, wstring& msg) {
     wstring txErr;
     if (!db.Begin(txErr)) { err = txErr; return false; }
+    const int dateYear = _wtoi(YearOfIso(date).c_str());   // the year the record belongs to
     int saved = 0;
     for (size_t i = 0; i < rows.size(); i++) {
         AttRow& r = rows[i];
@@ -156,10 +157,10 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
             if (type != kLeaveSick) {
                 Employee emp;
                 bool found = false;
-                if (!db.GetEmployee(r.empId, year, emp, found, err)) { db.Rollback(); return false; }
+                if (!db.GetEmployee(r.empId, dateYear, emp, found, err)) { db.Rollback(); return false; }
                 double entitled = (type == kLeaveAnnual) ? (double)emp.annualDays : (double)kCasualDaysPerYear;
                 double used = 0;
-                if (!db.UsedLeaveDays(r.empId, year, type, linkedLeave, used, err)) { db.Rollback(); return false; }
+                if (!db.UsedLeaveDays(r.empId, dateYear, type, linkedLeave, used, err)) { db.Rollback(); return false; }
                 if (used + 1 > entitled) {
                     db.Rollback();
                     msg = Fmt(L"الرصيد لا يكفي: %s — %s مستخدم %s من %s",
@@ -173,7 +174,7 @@ bool biz::SaveAttendance(Db& db, const wstring& date, vector<AttRow>& rows, int 
             l.from = date;
             l.to = date;
             l.days = 1;
-            l.year = year;
+            l.year = dateYear;
             l.note = r.note;
             l.srcAttId = attId;
             if (!linkedLeave.empty()) {
@@ -255,6 +256,7 @@ bool biz::RecordLeave(Db& db, LeaveRec& l, wstring& err, wstring& msg) {
     }
     if (l.type.empty()) l.type = kLeaveAnnual;
     double days = CountLeaveDays(db, l.empId, l.type, l.from, l.to, err);
+    if (days < 0) { msg = L"تعذر حساب أيام الإجازة."; return false; }
     if (days <= 0) { msg = L"عدد أيام الإجازة صفر (كل الأيام راحة أسبوعية)."; return false; }
     int year = _wtoi(YearOfIso(l.from).c_str());
     if (l.type != kLeaveSick) {
