@@ -1,0 +1,124 @@
+name: Build WinForms .NET 3.5 test exe
+
+on:
+  push:
+    branches:
+      - winforms-test
+    paths:
+      - 'winforms-test/**'
+      - '.github/workflows/build-winforms-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Probe .NET Framework compilers
+        shell: pwsh
+        run: |
+          Write-Host ("Runner OS: " + [Environment]::OSVersion.VersionString)
+          $paths = @(
+            'C:\Windows\Microsoft.NET\Framework\v3.5\csc.exe',
+            'C:\Windows\Microsoft.NET\Framework\v2.0.50727\csc.exe',
+            'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
+          )
+          foreach ($p in $paths) {
+            if (Test-Path $p) { Write-Host "FOUND   $p" } else { Write-Host "MISSING $p" }
+          }
+
+      - name: Build AttendanceTest.exe (target .NET 3.5, x86)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $csc35 = 'C:\Windows\Microsoft.NET\Framework\v3.5\csc.exe'
+          $csc4  = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
+          $src   = 'winforms-test\AttendanceTest.cs'
+          $out   = 'dist\AttendanceTest.exe'
+
+          if (Test-Path $csc35) {
+            Write-Host 'MODE: csc.exe v3.5 (C:\Windows\Microsoft.NET\Framework\v3.5)'
+            & $csc35 /nologo /target:winexe /platform:x86 /optimize+ /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:$out $src
+            if ($LASTEXITCODE -ne 0) { throw "csc v3.5 failed with exit code $LASTEXITCODE" }
+            'v3.5-csc' | Out-File build-mode.txt -Encoding ascii
+          }
+          else {
+            Write-Host 'MODE: csc.exe v4.0.30319 + Microsoft.NETFramework.ReferenceAssemblies.net35'
+            if (-not (Test-Path $csc4)) { throw 'No usable C# compiler found on this runner.' }
+            $nupkg  = Join-Path $env:RUNNER_TEMP 'net35refs.nupkg'
+            $refdir = Join-Path $env:RUNNER_TEMP 'net35refs'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://www.nuget.org/api/v2/package/Microsoft.NETFramework.ReferenceAssemblies.net35/1.0.3' -OutFile $nupkg
+            Expand-Archive -Path $nupkg -DestinationPath $refdir -Force
+            $refs = Join-Path $refdir 'build\.NETFramework\v3.5'
+            Get-ChildItem $refs -Filter *.dll | Select-Object -ExpandProperty Name
+            foreach ($n in @('mscorlib.dll','System.dll','System.Drawing.dll','System.Windows.Forms.dll')) {
+              if (-not (Test-Path (Join-Path $refs $n))) { throw "Reference assembly missing: $n" }
+            }
+            & $csc4 /nologo /noconfig /nostdlib /target:winexe /platform:x86 /langversion:3 /optimize+ /r:"$refs\mscorlib.dll" /r:"$refs\System.dll" /r:"$refs\System.Drawing.dll" /r:"$refs\System.Windows.Forms.dll" /out:$out $src
+            if ($LASTEXITCODE -ne 0) { throw "csc v4 against net35 reference assemblies failed with exit code $LASTEXITCODE" }
+            'v4-csc-with-net35-refs' | Out-File build-mode.txt -Encoding ascii
+          }
+
+          Copy-Item 'winforms-test\App.config' 'dist\AttendanceTest.exe.config' -Force
+          Write-Host ("Build mode: " + (Get-Content build-mode.txt))
+
+      - name: Verify the exe is a valid PE, x86, targeting the v2.0 CLR
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = 'dist\AttendanceTest.exe'
+          $b = [IO.File]::ReadAllBytes($path)
+          Write-Host ("Size: " + $b.Length + " bytes")
+          if ([Text.Encoding]::ASCII.GetString($b[0..1]) -ne 'MZ') { throw 'Not a PE file (no MZ signature)' }
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          if ([Text.Encoding]::ASCII.GetString($b[$pe..($pe+3)]) -ne "PE`0`0") { throw 'Not a PE file (no PE signature)' }
+          $machine = [BitConverter]::ToUInt16($b, $pe + 4)
+          Write-Host ("Machine: 0x{0:X4}" -f $machine)
+          if ($machine -ne 0x014C) { throw ("Expected x86 (0x014C), got 0x{0:X4}" -f $machine) }
+          $ascii = [Text.Encoding]::ASCII.GetString($b)
+          $found = @()
+          foreach ($v in @('v2.0.50727','v4.0.30319')) { if ($ascii.Contains($v)) { $found += $v } }
+          Write-Host ("CLR metadata version strings found: " + ($found -join ', '))
+          if ($found -notcontains 'v2.0.50727') { throw 'The exe does not carry the v2.0.50727 runtime version; it is not a .NET 3.5 target.' }
+          if ($found -contains 'v4.0.30319') { throw 'The exe references the v4.0.30319 runtime; it would need .NET 4 installed.' }
+          try {
+            $asm = [System.Reflection.Assembly]::ReflectionOnlyLoadFrom((Resolve-Path $path))
+            Write-Host ("ImageRuntimeVersion: " + $asm.ImageRuntimeVersion)
+          } catch {
+            Write-Host ("ReflectionOnlyLoadFrom unavailable here: " + $_.Exception.Message)
+          }
+          Get-FileHash $path -Algorithm SHA256 | ForEach-Object { Write-Host ("SHA256: " + $_.Hash) }
+
+      - name: Commit the exe to dist/ on this branch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f dist/AttendanceTest.exe dist/AttendanceTest.exe.config
+          $staged = (git status --porcelain -- dist) -join "`n"
+          Write-Host ("staged: " + $staged)
+          if ([string]::IsNullOrWhiteSpace($staged)) {
+            Write-Host 'dist/ already up to date; nothing to commit.'
+          }
+          else {
+            git commit -m "build: AttendanceTest.exe (.NET 3.5, x86) [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw 'git commit failed' }
+            git push origin "HEAD:${{ github.ref_name }}"
+            if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
+          }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AttendanceTest-net35-x86
+          path: |
+            dist/AttendanceTest.exe
+            dist/AttendanceTest.exe.config
+          if-no-files-found: error
