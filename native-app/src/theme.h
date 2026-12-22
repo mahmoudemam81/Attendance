@@ -116,7 +116,7 @@ static const Theme* kThemes[3] = { &kThemeDark, &kThemeHighContrast, &kThemeSlat
 static const int kThemeCount = 3;
 
 #ifndef ATT_THEME_DEFAULT
-#define ATT_THEME_DEFAULT 1
+#define ATT_THEME_DEFAULT 0
 #endif
 
 namespace ui {
