@@ -39,6 +39,8 @@ public:
                           bool autoRest, wstring& err);
     bool UpdateAttendance(const wstring& id, const wstring& status, const wstring& leaveType,
                           const wstring& note, bool autoRest, wstring& err);
+    bool GetAttendanceLinks(const wstring& attId, wstring& leaveId, wstring& permId, wstring& err);
+    bool SetAttendanceSource(const wstring& attId, bool isLeave, const wstring& linkedId, wstring& err);
     bool AttendanceSummary(const wstring& date, int& present, int& absent, int& onLeave, wstring& err);
     bool RecentAttendance(const wstring& date, int limit, vector<AttRow>& out, wstring& err);
 
