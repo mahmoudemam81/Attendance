@@ -94,6 +94,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $defaultDir = "dist\native\screens\default"
+          New-Item -ItemType Directory -Force -Path $defaultDir | Out-Null
+          $pd = Start-Process -FilePath 'dist\native\Attendance.exe' -ArgumentList '--screenshots',$defaultDir -PassThru -Wait
+          Write-Host ("default (no --theme) exit " + $pd.ExitCode)
+          $ds = Get-ChildItem $defaultDir -Filter *.png -ErrorAction SilentlyContinue
+          Write-Host ("  default shots: " + $ds.Count)
+          if ($ds.Count -lt 7) { throw 'default theme run did not produce all seven screen renders' }
           foreach ($t in @('dark','high-contrast','slate')) {
             $dir = "dist\native\screens\$t"
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
