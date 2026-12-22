@@ -148,6 +148,7 @@ bool Start(HINSTANCE inst, const wstring& dataFolder, bool showWindow = true);
 int  RunMessageLoop();
 void Shutdown();
 void SaveScreenshots(const wstring& folder);
+void RenderScreenToPng(const wstring& path);
 bool CaptureWindow(const wstring& path);
 
 // painting / layout
