@@ -347,7 +347,7 @@ void DrawEmployees(Graphics& g) {
     // search box frame
     Rect sf(a.fields.empty() ? g_empSearch : g_empSearch);
     FillRound(g, g_empSearch, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_empSearch, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+    StrokeRound(g, g_empSearch, S(8), C(0xC3, 0xD2, 0xDD), 1.0f);
     vector<wstring> statuses = AllServiceStatuses();
     wstring filterText = a.empStatusFilter == 0 ? L"كل الحالات" : statuses[a.empStatusFilter - 1];
     DrawPill(g, g_empFilter, filterText, a.empStatusFilter > 0);
@@ -368,7 +368,8 @@ void DrawEmployees(Graphics& g) {
             DrawStr(g, e.name, Rect(c1.x + S(10), c1.y, c1.w - S(20), c1.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_RIGHT);
             DrawStr(g, e.job, Rect(c2.x + S(10), c2.y, c2.w - S(20), c2.h), a.fBody, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
             DrawStr(g, e.grade, Rect(c3.x + S(10), c3.y, c3.w - S(20), c3.h), a.fSmall, C(0x5B, 0x6B, 0x7A), AL_RIGHT);
-            DrawBadge(g, c4, e.status == kSvcActive ? kAttPresent : e.status);
+            DrawStr(g, e.status, Rect(c4.x, c4.y, c4.w, c4.h), a.fSmall,
+                    e.status == kSvcActive ? C(0x1E, 0x7B, 0x3C) : C(0x5B, 0x6B, 0x7A), AL_CENTER);
             DrawStr(g, FormatInt(e.annualDays), Rect(c5.x, c5.y, c5.w, c5.h), a.fBody, C(0x1F, 0x2A, 0x33), AL_CENTER);
         }
     }
@@ -378,9 +379,9 @@ void DrawAttendance(Graphics& g) {
     App& a = A();
     BuildAttendanceView();
     FillRound(g, g_attDate, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_attDate, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+    StrokeRound(g, g_attDate, S(8), C(0xC3, 0xD2, 0xDD), 1.0f);
     FillRound(g, g_attSearch, S(8), C(0xFF, 0xFF, 0xFF));
-    StrokeRound(g, g_attSearch, S(8), C(0xDC, 0xE4, 0xEA), 1.0f);
+    StrokeRound(g, g_attSearch, S(8), C(0xC3, 0xD2, 0xDD), 1.0f);
     DrawStr(g, ArabicLongDate(a.attDate), Rect(g_attDate.x - S(260), g_attDate.y, S(250), g_attDate.h),
             a.fSmall, C(0x5B, 0x6B, 0x7A), AL_LEFT);
 
