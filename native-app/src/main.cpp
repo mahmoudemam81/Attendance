@@ -98,7 +98,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     }
     a.dbPath = JoinPath(dataFolder, L"attendance.db");
     wstring err;
-    if (!a.db.Open(a.dbPath, err)) {
+    wstring openNotice;
+    if (!a.db.Open(a.dbPath, err, openNotice)) {
         MessageBoxW(nullptr, (L"تعذر فتح قاعدة البيانات:\n" + err).c_str(), L"إدارة الحضور", MB_OK | MB_ICONERROR);
         return 1;
     }
@@ -106,6 +107,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     if (!Start(hInst, dataFolder, !shotMode)) {
         MessageBoxW(nullptr, L"تعذر بدء الواجهة.", L"إدارة الحضور", MB_OK | MB_ICONERROR);
         return 1;
+    }
+
+    if (!openNotice.empty() && !shotMode && windowShotPath.empty()) {
+        MessageBoxW(a.hwnd, openNotice.c_str(), L"إدارة الحضور", MB_OK | MB_ICONINFORMATION);
     }
 
     int rc = 0;
